@@ -1,0 +1,2544 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>MSH | لعبة التخمين المصرية</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Firebase App & Realtime Database Compat v10.12.2 -->
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { cairo: ['Cairo', 'sans-serif'] },
+                    colors: {
+                        pitch: '#050507',
+                        panel: '#0D0D11',
+                        elevated: '#14141A',
+                        surfaceBtn: '#1C1C24',
+                        mshOrange: '#FF6B00',
+                        mshOrangeDeep: '#E04F00',
+                        mshAmber: '#FF9E2C',
+                        teamA: '#FF6B00',
+                        teamB: '#F4F4F5',
+                        neutralCard: '#24242B',
+                        bombRed: '#EF4444'
+                    }
+                }
+            }
+        };
+    </script>
+    <style>
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body {
+            font-family: 'Cairo', sans-serif;
+            background-color: #050507;
+            color: #F4F4F5;
+            overflow-x: hidden;
+            margin: 0;
+        }
+        .saas-dot-bg {
+            background-image:
+                radial-gradient(circle at 12% 10%, rgba(255, 107, 0, 0.16) 0%, transparent 40%),
+                radial-gradient(circle at 88% 88%, rgba(255, 158, 44, 0.10) 0%, transparent 42%),
+                radial-gradient(rgba(255, 107, 0, 0.22) 1.2px, transparent 1.2px);
+            background-size: 100% 100%, 100% 100%, 24px 24px;
+        }
+        .saas-panel {
+            background: linear-gradient(180deg, rgba(19, 19, 25, 0.96) 0%, rgba(11, 11, 15, 0.98) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.72);
+        }
+        @keyframes cardPop {
+            0% { transform: scale(0.84); opacity: 0.4; }
+            65% { transform: scale(1.04); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .card-revealed-anim {
+            animation: cardPop 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        @keyframes nominatePulse {
+            0%, 100% { transform: scale(1.05); box-shadow: 0 0 18px rgba(255, 107, 0, 0.7); }
+            50% { transform: scale(1.08); box-shadow: 0 0 28px rgba(255, 158, 44, 0.95); }
+        }
+        .card-nominated {
+            z-index: 20;
+            border-color: #FF9E2C !important;
+            background: linear-gradient(145deg, #2A180B 0%, #16161D 100%) !important;
+            animation: nominatePulse 1.15s infinite ease-in-out;
+        }
+        @keyframes blurShake {
+            0%, 100% { transform: translate(0, 0); filter: blur(5px); }
+            25% { transform: translate(-3px, 2px); filter: blur(6.5px); }
+            50% { transform: translate(3px, -2px); filter: blur(5px); }
+            75% { transform: translate(-2px, -2px); filter: blur(6px); }
+        }
+        .sabotage-blur-shake {
+            animation: blurShake 0.3s infinite ease-in-out;
+        }
+        @keyframes bombScreenShake {
+            0%, 100% { transform: translate(0, 0); }
+            20% { transform: translate(-10px, 6px); }
+            40% { transform: translate(10px, -6px); }
+            60% { transform: translate(-7px, -4px); }
+            80% { transform: translate(7px, 4px); }
+        }
+        .bomb-screen-shake {
+            animation: bombScreenShake 0.45s ease-in-out;
+        }
+        .bomb-card-bg {
+            background: repeating-linear-gradient(
+                -45deg,
+                #2A0811,
+                #2A0811 8px,
+                #4C0B1C 8px,
+                #4C0B1C 16px
+            );
+        }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body class="saas-dot-bg min-h-screen flex flex-col selection:bg-mshOrange selection:text-white">
+
+    <!-- Confetti Canvas -->
+    <canvas id="confettiCanvas" class="fixed inset-0 pointer-events-none z-50"></canvas>
+
+    <!-- Toast Notification -->
+    <div id="toastBanner" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-2xl bg-panel/95 border border-mshOrange text-white text-xs font-black shadow-2xl transition-all duration-200 max-w-[92vw] text-center"></div>
+
+    <!-- =====================================================================
+         1. LANDING SCREEN (ONLINE + SANDBOX)
+    ====================================================================== -->
+    <section id="landingScreen" class="flex-1 flex flex-col items-center justify-center p-4 sm:p-6">
+        <div class="max-w-lg w-full space-y-5">
+            <!-- Brand Header -->
+            <div class="text-center space-y-2">
+                <div class="inline-flex items-center gap-3 px-4 py-2 rounded-2xl bg-panel border border-white/10 shadow-xl">
+                    <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-mshOrange to-mshOrangeDeep flex items-center justify-center shadow-lg shadow-orange-600/30">
+                        <span class="text-lg font-black text-white tracking-tighter">M</span>
+                    </div>
+                    <span class="text-2xl font-black tracking-wider text-white">MSH</span>
+                    <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-mshOrange/15 text-mshAmber border border-mshOrange/30">2700+ كارت</span>
+                </div>
+                <h1 class="text-2xl sm:text-3xl font-black text-white leading-tight pt-1">
+                    اربط الكروت بكلمة واحدة..<br>
+                    <span class="text-transparent bg-clip-text bg-gradient-to-l from-mshAmber via-mshOrange to-orange-600">واكسب الرهان مع شلتك!</span>
+                </h1>
+                <p class="text-xs text-zinc-400 font-semibold">
+                    من 4 إلى 8 لاعبين • أول مايك تيم ليدر • 9 تصنيفات مصرية • كروت رخامة
+                </p>
+            </div>
+
+            <!-- Online Room Card -->
+            <div class="saas-panel rounded-3xl p-4 sm:p-5 space-y-3.5 border border-mshOrange/30">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-mshOrange animate-ping"></span>
+                        <h2 class="text-sm font-black text-white">🌐 اللعب أونلاين (غرفة حقيقية)</h2>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="onlineServerBadge" class="px-2.5 py-0.5 rounded-full bg-elevated border border-white/10 text-[9px] font-black text-zinc-400">⏳ جاري الاتصال بالسيرفر...</span>
+                        <button onclick="openRulesModal()" class="text-[11px] font-black text-mshAmber hover:underline">📖 قوانين MSH</button>
+                    </div>
+                </div>
+
+                <div class="space-y-2.5">
+                    <div>
+                        <label class="block text-[11px] font-bold text-zinc-300 mb-1">اسمك في الجيم</label>
+                        <input id="onlinePlayerName" type="text" maxlength="14" placeholder="اكتب اسمك (مثال: محمد، يوسف، مريم...)" class="w-full bg-pitch border border-white/15 focus:border-mshOrange rounded-xl px-3.5 py-2.5 text-xs font-bold text-white outline-none transition">
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                        <button onclick="createOnlineRoom()" class="py-3 px-4 rounded-xl bg-gradient-to-l from-mshOrange to-mshOrangeDeep hover:brightness-110 text-white text-xs font-black shadow-lg shadow-orange-600/25 transition active:scale-95">
+                            ➕ إنشاء غرفة أونلاين
+                        </button>
+                        <div class="flex gap-1.5">
+                            <input id="onlineJoinCode" type="text" maxlength="4" placeholder="كود 4 حروف" class="w-28 bg-pitch border border-white/15 focus:border-mshOrange rounded-xl px-2.5 py-2.5 text-xs font-black text-center uppercase tracking-widest text-mshAmber outline-none">
+                            <button onclick="joinOnlineRoom()" class="flex-1 py-2.5 px-3 rounded-xl bg-surfaceBtn hover:bg-white/10 border border-white/15 text-white text-xs font-black transition active:scale-95">
+                                🚪 دخول غرفة بالكود
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sandbox Mode Card -->
+            <div class="saas-panel rounded-3xl p-4 sm:p-5 space-y-3">
+                <div class="flex items-center justify-between gap-3">
+                    <div>
+                        <h3 class="text-sm font-black text-white">🧪 وضع التجربة السريعة (بدون إنترنت)</h3>
+                        <p class="text-[11px] text-zinc-400">جرّب كل الأدوار (4 إلى 8 لاعبين) من جهاز واحد فوراً</p>
+                    </div>
+                    <button onclick="enterSandboxMode()" class="px-4 py-2.5 rounded-xl bg-teamB hover:bg-white text-pitch text-xs font-black shadow-md transition active:scale-95 shrink-0">
+                        ⚡ افتح المختبر
+                    </button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- =====================================================================
+         2. MAIN GAME SHELL (TOP BAR + LIVE LOG + WORKSPACE)
+    ====================================================================== -->
+    <div id="gameShell" class="hidden flex-1 flex flex-col">
+        <!-- Sticky Top Bar -->
+        <header class="sticky top-0 z-40 bg-panel/95 backdrop-blur-md border-b border-white/10 px-3 py-2">
+            <div class="max-w-7xl mx-auto flex items-center justify-between gap-2 flex-wrap">
+                <!-- Brand + Room Info -->
+                <div class="flex items-center gap-2">
+                    <button onclick="exitToLanding()" title="العودة للرئيسية" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-elevated hover:bg-surfaceBtn border border-white/10 transition">
+                        <span class="w-5 h-5 rounded-md bg-mshOrange text-white text-xs font-black flex items-center justify-center">M</span>
+                        <span class="text-xs font-black text-white tracking-wider">MSH</span>
+                    </button>
+                    <button onclick="copyInviteLink()" class="px-2.5 py-1.5 rounded-xl bg-mshOrange/15 hover:bg-mshOrange/25 border border-mshOrange/40 text-mshAmber text-[11px] font-black transition">
+                        🔗 غرفة: <span id="headerRoomCode" class="tracking-widest">MSH1</span>
+                    </button>
+                </div>
+
+                <!-- Sandbox Player Switcher & View Toggle -->
+                <div id="sandboxControls" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
+                    <div id="playerSwitcherTabs" class="flex items-center gap-1"></div>
+                    <button onclick="addSandboxPlayer()" class="px-2 py-1 rounded-lg bg-surfaceBtn hover:bg-white/10 border border-white/15 text-[10px] font-black text-mshAmber shrink-0" title="إضافة لاعب (حتى 8)">
+                        + لاعب
+                    </button>
+                    <button id="btnToggleViewMode" onclick="toggleViewMode()" class="px-2.5 py-1 rounded-lg bg-elevated hover:bg-surfaceBtn border border-white/10 text-[10px] font-black text-zinc-300 shrink-0">
+                        📱 كل الشاشات
+                    </button>
+                </div>
+
+                <!-- Right Controls: Sound, Rules, Lobby -->
+                <div class="flex items-center gap-1.5">
+                    <button id="btnToggleSound" onclick="toggleSound()" class="w-8 h-8 rounded-xl bg-elevated hover:bg-surfaceBtn border border-white/10 text-xs flex items-center justify-center" title="تشغيل/كتم الصوت">
+                        🔊
+                    </button>
+                    <button onclick="openRulesModal()" class="w-8 h-8 rounded-xl bg-elevated hover:bg-surfaceBtn border border-white/10 text-xs font-black text-mshAmber flex items-center justify-center" title="القوانين">
+                        ؟
+                    </button>
+                    <button onclick="resetToLobby()" class="px-2.5 py-1.5 rounded-xl bg-surfaceBtn hover:bg-white/10 border border-white/10 text-[11px] font-black text-zinc-200">
+                        🏠 اللوبي
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Live Ticker Bar -->
+        <div class="bg-elevated/90 border-b border-white/5 px-3 py-1.5">
+            <div class="max-w-7xl mx-auto flex items-center justify-between gap-2 text-[11px]">
+                <div class="flex items-center gap-2 truncate">
+                    <span class="px-2 py-0.5 rounded-md bg-mshOrange/20 text-mshAmber font-black text-[10px] shrink-0">🎙️ لايف</span>
+                    <span id="liveLogText" class="text-zinc-200 font-bold truncate">أهلاً بكم في MSH!</span>
+                </div>
+                <div id="turnClockBadge" class="hidden px-2.5 py-0.5 rounded-full bg-mshOrange/20 border border-mshOrange text-mshAmber font-black text-[10px] shrink-0">
+                    ⏱️ <span id="turnClockValue">30</span>ث
+                </div>
+            </div>
+        </div>
+
+        <!-- Dynamic Screens Container -->
+        <main id="screensContainer" class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4"></main>
+    </div>
+
+    <!-- =====================================================================
+         3. MODALS (SABOTAGE, FOUL, RULES)
+    ====================================================================== -->
+    <!-- Sabotage Modal -->
+    <div id="sabotageModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="saas-panel border-2 border-mshOrange/60 rounded-3xl max-w-md w-full p-4 space-y-3">
+            <div class="flex items-center justify-between">
+                <h3 class="text-base font-black text-mshAmber">😈 اختر كارت الرخامة (مرة واحدة في الجيم)</h3>
+                <button onclick="closeSabotageModal()" class="w-7 h-7 rounded-full bg-surfaceBtn text-zinc-300 font-black">✕</button>
+            </div>
+            <div class="grid grid-cols-1 gap-1.5 text-right max-h-[68vh] overflow-y-auto pr-0.5">
+                <button onclick="executeSabotage('shuffle')" class="p-2.5 rounded-xl bg-elevated hover:bg-surfaceBtn border border-white/10 hover:border-mshOrange transition text-right">
+                    <div class="text-xs font-black text-white">1. 🌪️ لخبطة الأماكن (15 ثانية)</div>
+                    <div class="text-[10px] text-zinc-400">يشقلب أماكن الكروت غير المكشوفة على شاشة الخصم لمدة 15 ثانية</div>
+                </button>
+                <button onclick="executeSabotage('blur')" class="p-2.5 rounded-xl bg-elevated hover:bg-surfaceBtn border border-white/10 hover:border-mshOrange transition text-right">
+                    <div class="text-xs font-black text-white">2. 🙈 تغمية 5 ثواني</div>
+                    <div class="text-[10px] text-zinc-400">يغوّش ويشوّش نصوص الكروت على شاشة المخمّن لمدة 5 ثوانٍ</div>
+                </button>
+                <button onclick="executeSabotage('mute')" class="p-2.5 rounded-xl bg-elevated hover:bg-surfaceBtn border border-white/10 hover:border-mshOrange transition text-right">
+                    <div class="text-xs font-black text-white">3. 🤐 تكميم الواصف</div>
+                    <div class="text-[10px] text-zinc-400">يُصدر إنذار تكميم رسمي يمنع الواصف من أي همهمة أو رد فعل في المكالمة</div>
+                </button>
+                <button onclick="executeSabotage('timer')" class="p-2.5 rounded-xl bg-elevated hover:bg-surfaceBtn border border-white/10 hover:border-mshOrange transition text-right">
+                    <div class="text-xs font-black text-white">4. ⏱️ عد تنازلي 10ث</div>
+                    <div class="text-[10px] text-zinc-400">يجبر المخمّن على التأكيد قبل انتهاء الـ 10 ثوانٍ أو يضيع الدور</div>
+                </button>
+                <button onclick="executeSabotage('swap_card')" class="p-2.5 rounded-xl bg-elevated hover:bg-surfaceBtn border border-white/10 hover:border-mshOrange transition text-right">
+                    <div class="text-xs font-black text-white">5. 🔄 تغيير الكارت</div>
+                    <div class="text-[10px] text-zinc-400">يستبدل كارتاً غير مكشوف للخصم بكلمة جديدة تماماً من قاعدة البيانات</div>
+                </button>
+                <button id="btnSabotageGreed" onclick="executeSabotage('greed')" class="p-2.5 rounded-xl bg-elevated hover:bg-surfaceBtn border border-white/10 hover:border-mshOrange transition text-right">
+                    <div class="text-xs font-black text-white">6. ✂️ كسر الطمع</div>
+                    <div id="sabotageGreedDesc" class="text-[10px] text-zinc-400">يقلل رهان الخصم بمقدار كارت واحد</div>
+                </button>
+                <button onclick="executeSabotage('peek')" class="p-2.5 rounded-xl bg-elevated hover:bg-surfaceBtn border border-white/10 hover:border-mshOrange transition text-right">
+                    <div class="text-xs font-black text-white">7. 👁️ نظرة خاطفة (4 ثواني)</div>
+                    <div class="text-[10px] text-zinc-400">يكشف لفريقك مكان قنبلة أو كارت محايد واحد سراً لمدة 4 ثوانٍ</div>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Foul Modal -->
+    <div id="foulModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="saas-panel border-2 border-bombRed/70 rounded-3xl max-w-sm w-full p-4 space-y-3 text-center">
+            <div class="text-3xl">🚨</div>
+            <h3 class="text-base font-black text-white">تأكيد مخالفة على الواصف؟</h3>
+            <p class="text-xs text-zinc-300 leading-relaxed">
+                إذا نطق الواصف كلمة موجودة داخل الشبكة أو أشار باليد/الصوت، تُلغى نقاط دوره فوراً وتُمنح <strong class="text-mshAmber">+2 نقطة جزائية</strong> لفريقكم!
+            </p>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+                <button onclick="closeFoulModal()" class="py-2.5 rounded-xl bg-surfaceBtn text-zinc-300 text-xs font-black">إلغاء</button>
+                <button onclick="confirmFoulPenalty()" class="py-2.5 rounded-xl bg-bombRed text-white text-xs font-black shadow-lg">🚨 احتسب المخالفة</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Rules Modal -->
+    <div id="rulesModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="saas-panel border border-mshOrange/50 rounded-3xl max-w-md w-full p-5 space-y-3">
+            <div class="flex items-center justify-between">
+                <h3 class="text-base font-black text-mshAmber">📖 قوانين لعبة MSH</h3>
+                <button onclick="closeRulesModal()" class="w-7 h-7 rounded-full bg-surfaceBtn text-zinc-300 font-black">✕</button>
+            </div>
+            <ul class="space-y-2 text-xs text-zinc-200 leading-relaxed list-disc pr-4">
+                <li><strong>التوزيع (6 / 6 / 4):</strong> الشبكة 16 كارت (6 للفريق البرتقالي 🟠، 6 للفريق البلاتيني ⚪، و4 بين القنابل 💣 والمحايد ▪️).</li>
+                <li><strong>التيم ليدر (أول مايك 🎙️👑):</strong> هو الواصف الذي يرى ألوان الكروت، ويقدر يسمّي الفريق أو يبدّل المايك مع زميله.</li>
+                <li><strong>نظام الرهان:</strong> الواصف يكتب <strong>كلمة مفتاحية واحدة</strong> ويحدد عدد الكروت التي يراهن عليها.</li>
+                <li><strong>دبل كليك للتأكيد:</strong> أول ضغطة من المخمّن تُرشّح الكارت وتكبّره ليتفق الفريق، وتاني ضغطة تفتحه رسمياً.</li>
+                <li><strong>القنبلة 💣:</strong> فتح أي قنبلة ينهي المباراة فوراً لصالح الفريق المنافس!</li>
+            </ul>
+            <button onclick="closeRulesModal()" class="w-full py-2.5 rounded-xl bg-mshOrange text-white text-xs font-black">فهمت، يلا نلعب!</button>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         4. APPLICATION LOGIC (FIREBASE RTDB + AUDIO + 2700+ CARDS + ENGINE)
+    ====================================================================== -->
+    <script>
+        // ====================================================================
+        // A. FIREBASE REALTIME DATABASE INITIALIZATION (PROJECT: msh-game)
+        // ====================================================================
+        const firebaseConfig = {
+            apiKey: "AIzaSyCweQTQlEr9OUeaOohB7isUNSTbFaT_OHA",
+            authDomain: "msh-game.firebaseapp.com",
+            databaseURL: "https://msh-game-default-rtdb.firebaseio.com",
+            projectId: "msh-game",
+            storageBucket: "msh-game.firebasestorage.app",
+            messagingSenderId: "577494087437",
+            appId: "1:577494087437:web:db408afa8d3b6dfee16244",
+            measurementId: "G-KP59KF76HQ"
+        };
+
+        let rtdb = null;
+        let isFirebaseConnected = false;
+        let currentRoomRef = null;
+        let currentRoomListener = null;
+
+        try {
+            if (typeof firebase !== 'undefined') {
+                if (!firebase.apps.length) {
+                    firebase.initializeApp(firebaseConfig);
+                }
+                rtdb = firebase.database();
+
+                rtdb.ref('.info/connected').on('value', (snap) => {
+                    isFirebaseConnected = snap.val() === true;
+                    const badge = document.getElementById('onlineServerBadge');
+                    if (badge) {
+                        if (isFirebaseConnected) {
+                            badge.textContent = '🟢 متصل بسيرفر MSH الأونلاين';
+                            badge.className = 'px-2.5 py-0.5 rounded-full bg-mshOrange/20 border border-mshOrange text-[9px] font-black text-mshAmber';
+                        } else {
+                            badge.textContent = '🟡 جاري إعادة الاتصال بالسيرفر...';
+                            badge.className = 'px-2.5 py-0.5 rounded-full bg-elevated border border-white/15 text-[9px] font-black text-zinc-400';
+                        }
+                    }
+                });
+            }
+        } catch (err) {
+            console.error('Firebase RTDB Init Error:', err);
+            const badge = document.getElementById('onlineServerBadge');
+            if (badge) {
+                badge.textContent = '🔴 تعذر الاتصال بالسيرفر';
+                badge.className = 'px-2.5 py-0.5 rounded-full bg-bombRed/20 border border-bombRed text-[9px] font-black text-white';
+            }
+        }
+
+        function getClientDeviceId() {
+            try {
+                let cid = localStorage.getItem('msh_device_uid');
+                if (!cid) {
+                    cid = 'dev_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+                    localStorage.setItem('msh_device_uid', cid);
+                }
+                return cid;
+            } catch (e) {
+                return 'dev_' + Math.random().toString(36).slice(2, 10);
+            }
+        }
+        const MY_DEVICE_ID = getClientDeviceId();
+
+        async function cleanupStaleRooms() {
+            if (!rtdb) return;
+            try {
+                const cutoff = Date.now() - (12 * 60 * 60 * 1000);
+                const snap = await rtdb.ref('rooms').once('value');
+                if (!snap.exists()) return;
+                const updates = {};
+                snap.forEach((child) => {
+                    const val = child.val();
+                    if (!val || !val.updatedAt || val.updatedAt < cutoff) {
+                        updates[child.key] = null;
+                    }
+                });
+                if (Object.keys(updates).length > 0) {
+                    await rtdb.ref('rooms').update(updates);
+                }
+            } catch (e) {}
+        }
+
+        // ====================================================================
+        // B. CREATIVE WEB AUDIO API SOUND ENGINE
+        // ====================================================================
+        const SoundFX = {
+            enabled: true,
+            ctx: null,
+            ensureCtx() {
+                if (!this.enabled) return null;
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) this.ctx = new AudioCtx();
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume().catch(() => {});
+                }
+                return this.ctx;
+            },
+            tone(freq, type = 'sine', dur = 0.12, gainVal = 0.08, delay = 0) {
+                const ctx = this.ensureCtx();
+                if (!ctx) return;
+                const t = ctx.currentTime + delay;
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, t);
+                gain.gain.setValueAtTime(gainVal, t);
+                gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(t);
+                osc.stop(t + dur);
+            },
+            click() { this.tone(540, 'triangle', 0.06, 0.06); },
+            nominate() { this.tone(660, 'sine', 0.08, 0.07); this.tone(880, 'sine', 0.09, 0.06, 0.05); },
+            toggle(on = true) { this.tone(on ? 720 : 420, 'triangle', 0.08, 0.06); },
+            wagerLock() {
+                this.tone(440, 'triangle', 0.1, 0.08, 0);
+                this.tone(554, 'triangle', 0.1, 0.08, 0.07);
+                this.tone(659, 'triangle', 0.16, 0.09, 0.14);
+            },
+            correct(combo = 1) {
+                const base = 480 + Math.min(combo, 6) * 55;
+                this.tone(base, 'sine', 0.12, 0.09, 0);
+                this.tone(base * 1.25, 'triangle', 0.18, 0.1, 0.08);
+            },
+            cashIn() {
+                [587, 740, 880, 1175].forEach((f, i) => this.tone(f, 'triangle', 0.14, 0.08, i * 0.06));
+            },
+            neutral() {
+                this.tone(330, 'sawtooth', 0.14, 0.06, 0);
+                this.tone(240, 'sawtooth', 0.2, 0.06, 0.1);
+            },
+            opponentCard() {
+                this.tone(390, 'square', 0.12, 0.06, 0);
+                this.tone(290, 'square', 0.22, 0.07, 0.1);
+            },
+            bomb() {
+                const ctx = this.ensureCtx();
+                if (!ctx) return;
+                const dur = 0.65;
+                const bufferSize = ctx.sampleRate * dur;
+                const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.18));
+                const noise = ctx.createBufferSource();
+                noise.buffer = buffer;
+                const filter = ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(320, ctx.currentTime);
+                const gain = ctx.createGain();
+                gain.gain.setValueAtTime(0.28, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(ctx.destination);
+                noise.start();
+            },
+            sabotage() {
+                this.tone(620, 'sawtooth', 0.12, 0.08, 0);
+                this.tone(415, 'sawtooth', 0.12, 0.08, 0.08);
+                this.tone(520, 'sawtooth', 0.18, 0.09, 0.16);
+            },
+            foul() {
+                this.tone(920, 'square', 0.16, 0.08, 0);
+                this.tone(860, 'square', 0.22, 0.08, 0.18);
+            },
+            tick(urgent = false) {
+                this.tone(urgent ? 980 : 740, 'sine', 0.045, urgent ? 0.08 : 0.04);
+            },
+            victory() {
+                [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone(f, 'triangle', 0.24, 0.1, i * 0.11));
+            }
+        };
+
+        window.toggleSound = function() {
+            SoundFX.enabled = !SoundFX.enabled;
+            const btn = document.getElementById('btnToggleSound');
+            if (btn) btn.textContent = SoundFX.enabled ? '🔊' : '🔇';
+            if (SoundFX.enabled) SoundFX.click();
+        };
+
+        // ====================================================================
+        // C. 2,700+ UNIQUE EGYPTIAN & ARABIC CARDS DATABASE (9 CATEGORIES)
+        // ====================================================================
+        const CATEGORIES_META = [
+            { id: 'movies',    label: 'أفلام ومسلسلات', emoji: '🎬' },
+            { id: 'food',      label: 'أكلات ومعالم',   emoji: '🍲' },
+            { id: 'idioms',    label: 'إفيهات وأمثال',  emoji: '😂' },
+            { id: 'tools',     label: 'أدوات وأجهزة',   emoji: '🛠️' },
+            { id: 'jobs',      label: 'مهن ووظائف',     emoji: '💼' },
+            { id: 'sports',    label: 'كورة ورياضة',    emoji: '⚽' },
+            { id: 'music',     label: 'أغاني ومزيكا',   emoji: '🎵' },
+            { id: 'animals',   label: 'حيوانات وطيور',  emoji: '🦁' },
+            { id: 'celebs',    label: 'شخصيات مشهورة',  emoji: '⭐' }
+        ];
+
+        const RAW_BANK = {
+            movies: [
+                'الناظر','اللمبي','عسل أسود','الفيل الأزرق','الكيف','إسماعيلية رايح جاي','صعيدي في الجامعة الأمريكية','همام في أمستردام','جاءنا البيان التالي','عوكل',
+                'بوحة','كتكوت','مرجان أحمد مرجان','التجربة الدنماركية','أمير الظلام','طيور الظلام','الإرهاب والكباب','اللعب مع الكبار','طيور الجنة','بخيت وعديلة',
+                'شمس الزناتي','المشبوه','حنفي الأبهة','جزيرة الشيطان','سلام يا صاحبي','البيضة والحجر','زوجة رجل مهم','أرض الخوف','الهلفوت','المتسول',
+                'غبي منه فيه','فول الصين العظيم','يا أنا يا خالتي','وش إجرام','رمضان مبروك أبو العلمين','طير إنت','لا تراجع ولا استسلام','الحرب العالمية الثالثة','بنك الحظ','نادي الرجال السري',
+                'البعض لا يذهب للمأذون مرتين','وقفة رجالة','من أجل زيكو','كيرة والجن','ولاد رزق','الجزيرة','تيتو','مافيا','شورت وفانلة وكاب','أفريكانو',
+                'حرب أطاليا','ملاكي إسكندرية','الرهينة','كده رضا','آسف على الإزعاج','إكس لارج','بلبل حيران','ظرف طارق','مطب صناعي','جعلتني مجرماً',
+                'زكي شان','حلم العمر','عمر وسلمى','سيد العاطفي','تيمور وشفيقة','الشبح','الجزيرة 2','هروب اضطراري','البدلة','الفلوس',
+                'مش أنا','بحبك','تاج','لف ودوران','خيال مآتة','واحد صعيدي','الألماني','عبده موتة','قلب الأسد','شد أجزاء',
+                'لص بغداد','العارف','موسى','الممر','الخلية','تراب الماس','هيبتا','سهر الليالي','أوقات فراغ','الماجيك',
+                'عريس من جهة أمنية','السفارة في العمارة','حسن ومرقص','بوبوس','زهايمر','الواد سيد الشغال','مدرسة المشاغبين','العيال كبرت','شاهد ما شافش حاجة','سك على بناتك',
+                'المتزوجون','ريا وسكينة','الهمجي','تخاريف','وجهة نظر','الزعيم','بودي جارد','حزمني يا','ألابندا','عفروتو',
+                'كدة أوكيه','حكيم عيون','طارق واللمبي','الكبير أوي','جعفر العمدة','البرنس','الأسطورة','نسر الصعيد','زلزال','موسى',
+                'لن أعيش في جلباب أبي','حديث الصباح والمساء','ليالي الحلمية','رأفت الهجان','دموع في عيون وقحة','المال والبنون','ذئاب الجبل','الضوء الشارد','أرابيسك','زيزينيا',
+                'بوابة الحلواني','الشهد والدموع','هوانم جاردن سيتي','أم كلثوم','الملك فاروق','الجماعة','الاختيار','كلبش','الأب الروحي','ملوك الجدعنة',
+                'بـ 100 وش','نيللي وشريهان','لهفة','في اللالا لاند','بدل الحدوتة تلاتة','الوصية','خلصانة بشياكة','الرجل العناب','اللعبة','موضوع عائلي',
+                'بالطو','ريفو','ما وراء الطبيعة','الغرفة 207','سفاح الجيزة','تحت الوصاية','لام شمسية','أشغال شقة','كامل العدد','الحشاشين',
+                'المداح','العتاولة','نعمة الأفوكاتو','أعلى نسبة مشاهدة','بابا جه','إمبراطورية ميم','حق عرب','صيد العقارب','مسار إجباري','كوبرا',
+                'ونوس','القيصر','يوسف الشريف','الصياد','رقم مجهول','اسم مؤقت','لعبة إبليس','كفر دلهاب','النهاية','كوفيد 25',
+                'جراند أوتيل','طريقي','حلاوة الدنيا','أهو ده اللي صار','السبع وصايا','نيران صديقة','بدون ذكر أسماء','موجة حارة','سجن النسا','ذات',
+                'واحة الغروب','هذا المساء','قصر النيل','لعبة نيوتن','خلي بالك من زيزي','إلا أنا','نصيبي وقسمتك','أبو العروسة','سابع جار','الآنسة فرح',
+                'عائلة الحاج متولي','العطار والسبع بنات','الليل وآخره','يتربى في عزو','عباس الأبيض في اليوم الأسود','حمادة عزو','فارس بلا جواد','يوميات ونيس','بكار','بوجي وطمطم',
+                'عالم سمسم','فطوطة','ألف ليلة وليلة','بكيزة وزغلول','ضمير أبلة حكمت','أوبرا عايدة','الراية البيضا','رحلة السيد أبو العلا البشري','سنبل بعد المليون','غوايش',
+                'الوتد','خالتي صفية والدير','الوسية','أيام المنيرة','السيرة الهلالية','الزيني بركات','إمام الدعاة','عمر بن عبد العزيز','هارون الرشيد','الطارق',
+                'إبراهيم الأبيض','الكنز','الفيل الأزرق 2','ولاد رزق 3','شقو','فاصل من اللحظات اللذيذة','الحريفة','رحلة 404','وش في وش','بيت الروبي',
+                'مستر إكس','البعبع','تاج','هارلي','ابن الحاج أحمد','أخي فوق الشجرة','نبيل الجميل','شلبي','فضل ونعمة','تسليم أهالي',
+                'كيرة والجن','العنكبوت','واحد تاني','الجريمة','أبو صدام','برا المنهج','ريتسا','عروستي','ماكو','الإنس والنمس',
+                'مش أنا','ديدو','أحمد نوتردام','ثانية واحدة','ماما حامل','وقفة رجالة','حظر تجول','الصندوق الأسود','توأم روحي','الغسالة',
+                'صاحب المقام','عفريت ترانزيت','خط دم','زنزانة 7','رأس السنة','دماغ شيطان','يوم وليلة','الفلوس','لص بغداد','بنات ثانوي',
+                'خيال مآتة','أولاد رزق 2','الفيل الأزرق 1','كازابلانكا','الممر','حملة فرعون','سبع البرمبة','محمد حسين','قصة حب','الضيف',
+                'نادي الرجال السري','122','البدلة','تراب الماس','الديزل','الكويسين','بني آدم','سوق الجمعة','بيكيا','ليلة هنا وسرور'
+            ],
+            food: [
+                'كشري','ملوخية','حواوشي','فطير مشلتت','محشي ورق عنب','محشي كرنب','كوارع','فتة','ممبار','فسيخ',
+                'رنجة','طعمية','فول مدمس','مسقعة','بصارة','كشك','أم علي','رز بلبن','بسبوسة','كنافة بالقشطة',
+                'قطايف','زلابية','بلح الشام','صوابع زينب','مشبك','حلاوة المولد','قمر الدين','سوبيا','خروب','تمر هندي',
+                'عرقسوس','شاي كشري','قهوة تركي','سحلب','حلبسة','ترمس','بطاطا مشوية','ذرة مشوي','كبدة إسكندراني','سجق بلدي',
+                'مكرونة بشاميل','رقاق باللحمة','جلاش بالجبنة','بط محشي','حمام محشي','فريك','شركسية','عكاوي','طاجن بامية','قلقاس',
+                'سبانخ','بسلة بالجزر','كفتة مشوية','شيش طاووق','طرب','نيفة','مندي','كشري أصفر','عدس أصفر','شكشوكة',
+                'جبنة قديمة','مش','عسل أسود وطحينة','قشطة بلدي','عيش بلدي','عيش شمسي','بتاو','فايش','قراقيش','كحك العيد',
+                'غريبة','بيتي فور','منين بالعجوة','قرص طرية','بليلة','عاشوراء','مهلبية','جيلي','أيس كريم','قصب السكر',
+                'عصير مانجو','عصير جوافة','ليمون بالنعناع','كركديه','ينسون','نعناع مغلي','قرفة باللبن','مغات','حلبة معقودة','مفتقة',
+                'أهرامات الجيزة','أبو الهول','برج القاهرة','خان الخليلي','شارع المعز','قلعة صلاح الدين','جامع محمد علي','المتحف المصري','المتحف الكبير','قصر البارون',
+                'قصر عابدين','حديقة الأزهر','جزيرة الزمالك','كورنيش النيل','ميدان التحرير','وسط البلد','الحسين','السيدة زينب','مصر القديمة','مجمع الأديان',
+                'مكتبة الإسكندرية','قلعة قايتباي','كوبري ستانلي','المنتزه','المعمورة','محطة الرمل','بحري','أبو قير','العجمي','الساحل الشمالي',
+                'مرسى مطروح','شاطئ عجيبة','حمام كليوباترا','واحة سيوة','جبل الدكرور','بحيرة الملح','شالي القديمة','الواحات البحرية','الصحراء البيضاء','الصحراء السوداء',
+                'واحة الفرافرة','واحة الداخلة','واحة الخارجة','معبد الكرنك','معبد الأقصر','وادي الملوك','وادي الملكات','معبد حتشبسوت','تمثالا ممنون','طريق الكباش',
+                'السد العالي','معبد فيلة','معبد أبو سمبل','جزيرة الفنتين','جزيرة النباتات','القرية النوبية','بحيرة ناصر','معبد إدفو','معبد كوم أمبو','شرم الشيخ',
+                'خليج نعمة','رأس محمد','دهب','البلو هول','ثري بولز','طابا','قلعة صلاح الدين بطابا','نويبع','سانت كاترين','جبل موسى',
+                'دير سانت كاترين','العين السخنة','الجونة','الغردقة','سهل حشيش','مرسى علم','وادي الجمال','القصير','رأس غارب','بورسعيد',
+                'قناة السويس','معدية بورفؤاد','جبال الملح','الإسماعيلية','بحيرة التمساح','السويس','نفق الشهيد أحمد حمدي','المنصورة','دمياط','رأس البر',
+                'اللسان','جمصة','بلطيم','طنطا','مسجد السيد البدوي','دمنهور','رشيد','حجر رشيد','الفيوم','وادي الريان',
+                'شلالات وادي الريان','بحيرة قارون','قرية تونس','وادي الحيتان','بني سويف','هرم ميدوم','المنيا','تل العمارنة','بني حسن','أسيوط',
+                'سوهاج','معبد أبيدوس','قنا','معبد دندرة','الأقصر','أسوان','حلايب وشلاتين','العريش','رفح','الشيخ زويد',
+                'كشري أبو طارق','فول وحيد','كبدة الفلاح','ألبان سويسرا','حواوشي الرفاعي','البرنس إمبابة','صبحي كابر','أبو شقرة','قصر الكبابجي','دهب للمشويات',
+                'سمك مشوي','جمبري مقلي','كابوريا','استاكوزا','سبيط','شوربة سي فود','ملوخية بالجمبري','صيادية','أرز صيادية','طحينة',
+                'بابا غنوج','سلطة بلدي','مخلل لفت','بتنجان مخلل','طماطم مخللة','دقة','شطة','صلصة كشري','تقلية','حمص الشام',
+                'سد الحنك','عزيزية دمياطي','مشبك دمياطي','هريسة إسكندراني','رموش الست','عيش السرايا','كنافة نابلسية','كنافة بالمانجو','بقلاوة','جلاش حلو',
+                'فطير شرقي','فطير بالسكر','بيتزا شرقي','كريب شاورما','شاورما سوري','تومية','فتة شاورما','مندي لحم','حنيذ','طاجن مكرونة',
+                'كشري الحلة الواحدة','مبكبكة','كبدة بالردة','مخ بانيه','فتة كوارع','شوربة عدس','محشي كوسة','محشي بتنجان','محشي فلفل','ورق عنب بالكوارع'
+            ],
+            idioms: [
+                'اللي اختشوا ماتوا','الباب يفوت جمل','القرش الأبيض ينفع في اليوم الأسود','على قد لحافك مد رجليك','اللي معاه قرش محيره','يا بخت من زار وخفف','القرد في عين أمه غزال','أقرع ونزهي','جبتك يا عبد المعين','اتلم المتعوس على خايب الرجا',
+                'اللي فات مات','الطيور على أشكالها تقع','داري على شمعتك تقيد','اللي بيته من إزاز','عصفور في اليد','إن غاب القط العب يا فار','ضربني وبكى','تمخض الجبل فولد فأراً','كله عند العرب صابون','ما بعد الصبر إلا الفرج',
+                'اللي إيده في المية','لا في العير ولا في النفير','جاي يبيع المية في حارة السقايين','زي الأطرش في الزفة','أذن من طين وأذن من عجين','كلام الليل مدهون بزبدة','اللي أوله شرط آخره نور','يا خبر النهاردة بفلوس','الغايب حجته معاه','العتب على النظر',
+                'الصبر مفتاح الفرج','ربنا ما يقطع لنا عادة','صباح الفل','مساء العسل','يا نهار أبيض','يا لهوي','يا خراشي','يا دي النيلة','على وضعك','كله في الكلتش',
+                'متعوضة','ولا يهمك','كبر دماغك','فكك','عادي بتحصل','إشطا','تمام التمام','زي الفل','مية مية','عشرة على عشرة',
+                'أحا الشبشب ضاع','أنا مش قصير أوزعة','حزلقوم','اللمبي في الليمون','أطاطا','عوكل يا جدعان','بهجت الأباصيري','مرسي الزناتي','سرحان عبد البصير','عاطف السكري',
+                'إديني عقلك','إنت بتقول إيه','يا عم الحاج','بص حضرتك','خد عندك','اسمع مني','بلاش فتي','هبد','هري','جو حمضان',
+                'أوفر أوي','أفورة','تحفيل','قصف جبهة','سافل','رايق','فشيخ','جامد طحن','آخر حاجة','مالوش حل',
+                'من الآخر','على بلاطة','بالبلدي كده','الخلاصة','الزتونة','هات من الآخر','اركن على جنب','وسع كده','حاسب يا أسطى','على مهلك',
+                'ربنا يسهل','إن شاء الله خير','بإذن الله','توكّل على الله','يا مسهل الحال','ربنا يكرم','الحمد لله على كل حال','قدر الله وما شاء فعل','استرها يا رب','يا ساتر يا رب',
+                'اللي يأكل لوحده يزور','إيد لوحدها ما تسقفش','الجار قبل الدار','الصديق وقت الضيق','اللي مالوش خير في أهله','رضينا بالهم والهم مش راضي بينا','الدنيا دوارة','كما تدين تدان','من حفر حفرة لأخيه','اللي يعمل خير يلاقيه',
+                'سكتناله دخل بحماره','قالوا للجمل زمر','اللي على راسه بطحة','يموت الزمار وصوابعه بتلعب','أول القصيدة كفر','آخر خدمة الغز علقة','بصلة المحب خروف','حبيبك يبلع لك الزلط','اللي ييجي في الريش بقشيش','رزق الهبل على المجانين',
+                'دخول الحمام مش زي خروجه','المية تكذب الغطاس','اللي ما يعرفش يقول عدس','ياما في الجراب يا حاوي','كله سلف ودين','عشم إبليس في الجنة','موت يا حمار','في المشمش','بكرة في المشمش','لما نشوف آخرتها',
+                'يا داخل بين البصلة وقشرتها','أهلك ولا الزمالك','الضرب في الميت حرام','اللي فات حمادة واللي جاي حمادة تاني','احنا بتوع الأتوبيس','شبرا وبس','اسكندرية ماريا','الصعيدي وصل','يا سيدي يا سيدي','حلوة يا بلدي',
+                'اللي يشوف بلاوي الناس','الحمد لله الذي عافانا','نحمد ربنا','ربنا يديمها نعمة','كتر خيرك','تسلم إيدك','تعيش وتجيب','عقبال عندكم','ألف مبروك','ربنا يتمم بخير',
+                'شد حيلك','ربنا يقويك','الله ينور','تسلم دماغك','دماغك شغالة','أستاذ ورئيس قسم','برنس','معلم','كبير','أسطى',
+                'يا زميلي','يا صاحبي','يا شقيق','يا غالي','يا باشا','يا بيه','يا أفندم','يا فندم','يا عمنا','يا كبيرنا',
+                'إيه النظام','إيه الدنيا','إيه الأخبار','عامل إيه','كله تمام','الدنيا ماشية','أهو بنزق','الحال مستور','نعمة وفضل','راضي والحمد لله',
+                'مفيش فايدة','طظ','ولا الهواء','على الله حكايتنا','ربنا كبير','سيبها على الله','بكرة أحلى','اللي جاي أحلى','ماشية بالبركة','بركة دعا الوالدين',
+                'إنت جيت في ملعبي','دي لعبتي','هاتولي راجل','أنا قدها وقدود','ولا يهمنا','احنا جامدين أوي','على مين يا بابا','العب غيرها','قديمة','مفقوسة',
+                'اتكشفت','لبست في الحيط','لبسنا كلنا','راحت علينا','يا فرحة ما تمت','جت الحزينة تفرح','الحظ وحش','نحس','قر','عين وصابتنا',
+                'خمسة وخميسة','عين الحسود فيها عود','قل أعوذ برب الفلق','ما شاء الله','تبارك الله','اللهم صل على النبي','زي القمر','قمر 14','عسل','سكر زيادة',
+                'دمك خفيف','دمك شربات','ظريف','لذيذ','ابن حلال','جدع','شهم','أصيل','رجولة','مجدع',
+                'بخيل','جلدة','مقشف','بيعد القرش','نصاب','فهلوي','حرباية','وشين','منافق','زنان',
+                'رغاي','لكاك','بارد','تنح','غلس','رخم','تقيل الدم','مستفز','عصبي','خلقه ضيق',
+                'هادي','راسي','عاقل','موزون','دماغه كبيرة','فاهم الدنيا','صايع','حويط','لماح','ذكي',
+                'سرحان','تايه','مش هنا','في البلالا','مفصول','مهنج','بطاريته خلصت','عاوز ينام','مكسل','أنتخة',
+                'فرهدة','تعبان','هلكان','مطحون','شقيان','بيجري على أكل عيشه','ربنا يعينه','يلا بينا','توكلنا على الله','بسم الله'
+            ],
+            tools: [
+                'سماعة دكتور','مفك صليبة','مفك عادة','شاكوش','كماشة','زرادية','مفتاح إنجليزي','مفتاح أنبوبة','صاروخ قطع','شنيور',
+                'ميزان مياه','متر قياس','منشار خشب','منشار حديد','فارة نجار','أزميل','مبرد','صنفرة','مسدس شمع','مكواة لحام',
+                'أفوميتر','تستر كهرباء','شيكرتون','أفيز بلاستيك','مسمار قلاووظ','صامولة','وردة','خابور','بنسة','قطر',
+                'مقص ورق','مقص قماش','ماكينة خياطة','إبرة وخيط','دبوس طرحة','مكواة بخار','مكواة شعر','سشوار','ماكينة حلاقة','فرشاة أسنان',
+                'معجون أسنان','قصافة أظافر','ملقاط','مبرد أظافر','مشط','فرشاة شعر','مرآة','ميزان حرارة','جهاز ضغط','جهاز سكر',
+                'حقنة','سرنجة','قطن طبي','شاش معقم','بلاستر','ترمومتر','كشاف يدوي','بطارية','شاحن موبايل','باور بانك',
+                'كابل USB','فلاشة','هارد ديسك','ماوس','كيبورد','شاشة كمبيوتر','لابتوب','طابعة','سكانر','راوتر',
+                'سماعة رأس','ميكروفون','كاميرا','ترايبود','رينج لايت','بروجيكتور','ريموت كنترول','رسيفر','طبق دش','تلفزيون',
+                'ثلاجة','ديب فريزر','غسالة أوتوماتيك','غسالة أطباق','بوتاجاز','فرن كهرباء','ميكروويف','توستر','كاتل','خلاط',
+                'كبة','مضرب بيض','عجانة','عصارة برتقال','ماكينة قهوة','مطحنة توابل','حلة ضغط','طاسة تيفال','صينية فرن','مصفاة',
+                'مبشرة','قشارة بطاطس','فتاحة علب','مضرب سلك','مغرفة','ملعقة خشب','سكينة مطبخ','بلانشة تقطيع','هون','مخرطة ملوخية',
+                'كنكة قهوة','براد شاي','ترموس','كولمان','فلتر مياه','سخان غاز','سخان كهرباء','تكييف','مروحة سقف','مروحة استاند',
+                'دفاية','مكنسة كهربائية','ممسحة','جردل','مقشة','جاروف','منشر غسيل','مشابك غسيل','سبت غسيل','شماعة هدوم',
+                'خزنة','قفل ومفتاح','سلسلة','كالون','مفصلة باب','أوكرة','ترباس','جرس باب','إنتركم','كاميرا مراقبة',
+                'طفاية حريق','كاشف دخان','خوذة أمان','نظارة لحام','جوانتي عازل','سيفتي شوز','سلم ألومنيوم','عربية يد','كوريك','فأس',
+                'منجل','رشاش مياه','خرطوم','حنفية','محبس مياه','سيفون','خلاط مياه','دش استحمام','بانيو','حوض وش',
+                'عدسة مكبرة','تلسكوب','ميكروسكوب','بوصلة','ساعة رملية','منبه','ساعة حائط','آلة حاسبة','دباسة','خرامة ورق',
+                'قلم رصاص','قلم جاف','أستيكة','براية','مسطرة','برجل','منقلة','مثلث هندسي','ألوان خشب','فرشاة رسم',
+                'سبورة','قلم ماركر','ملف أوراق','ظرف جوابات','ختم','نوت بوك','توك توك','عجلة','موتوسيكل','استبن عربية',
+                'كوريك عربية','مفتاح عجل','بطارية عربية','كابل اشتراك','طفاية عربية','مثلث عاكس','مساحات زجاج','طارة قيادة','فتيس','فرامل يد',
+                'عداد سرعة','كلاكس','فانوس عربية','شكمان','ردياتير','فلتر زيت','بوجيهات','دينامو','مارش','سير كاتينة',
+                'صنارة صيد','شبكة صيد','طعم صناعي','مجداف','لايف جاكيت','خيمة','كيس نوم','حبل','شنطة سفر','قفل شنطة',
+                'شمسية مطر','عكاز','كرسي متحرك','سماعة أذن','نظارة طبية','نظارة شمس','عدسات لاصقة','محفظة','حزام جلد','رباط جزمة',
+                'لبيسة جزمة','فرشاة تلميع','ورنيش','كشاف طوارئ','مشترك كهرباء','فيشة ثلاثية','محول كهرباء','مكثف','مقاومة','لوحة مفاتيح كهرباء',
+                'قاطع تيار','عداد كهرباء','عداد غاز','عداد مياه','موتور مياه','بالونة موتور','خزان مياه','عوامة','طلمبة','كمبروسر هواء',
+                'منفاخ عجل','مسدس رش','رولة دهان','فرشاة دهان','سكينة معجون','شريط قياس ليزر','ميزان حساس','ميزان طبلية','مقص شجر','مبيد حشري',
+                'رشاش عطر','ولاعة','كبريت','شمعة','مبخرة','فحم','ملقاط فحم','شيشة','لي شيشة','طفاية سجاير'
+            ],
+            jobs: [
+                'دكتور بشري','جراح','طبيب أسنان','صيدلي','ممرض','طبيب بيطري','أخصائي علاج طبيعي','فني أشعة','أخصائي تحاليل','مسعف',
+                'مهندس مدني','مهندس معماري','مهندس كهرباء','مهندس ميكانيكا','مبرمج','مصمم جرافيك','مطور مواقع','محلل بيانات','مهندس شبكات','فني صيانة موبايل',
+                'مدرس','أستاذ جامعي','مدير مدرسة','مشرف باص','أمين مكتبة','محفظ قرآن','مترجم','مرشد سياحي','صحفي','مذيع',
+                'مراسل','مصور فوتوغرافي','مونتير','مخرج','مؤلف','سيناريست','ممثل','ملحن','موزع موسيقي','مهندس صوت',
+                'محامي','قاضي','وكيل نيابة','مأذون شرعي','محاسب','مراجع حسابات','مدير بنك','صراف','سمسار عقارات','مندوب مبيعات',
+                'مسوق إلكتروني','خدمة عملاء','سكرتير','مدير موارد بشرية','رائد أعمال','مستثمر','مخلص جمركي','أمين مخزن','مراقب جودة','مدير مشروع',
+                'ظابط شرطة','ظابط جيش','أمين شرطة','رجل إطفاء','حارس أمن','سايس','سواق تاكسي','سواق ميكروباص','سواق نقل تقيل','سواق أوبر',
+                'كابتن طيار','مضيفة طيران','قبطان سفينة','بحار','صياد سمك','سواق قطار','كمسري','عامل مزلقان','ميكانيكي سيارات','كهربائي سيارات',
+                'سمكري','دوكو سيارات','عفشجي','بتاع كاوتش','غسال عربيات','سباك','كهربائي منازل','نجار مسلح','نجار باب وشباك','أستورجي',
+                'حداد','لحام','نقاش','مبلط سيراميك','مبيض محارة','بناء','مقاول','عامل يومية','فني تكييف','فني دش',
+                'ترزي','خياطة','مكوجي','كوافير','حلاق','ماكيير','صانع أحذية','إسكافي','ساعاتي','جواهرجي',
+                'صائغ','فكهاني','خضري','جزار','فراخجي','سماك','عطار','بقال','سوبر ماركت','فران',
+                'حلواني','شيف','طباخ','سفرجي','باريستا','قهوجي','عصيرجي','بتاع كشري','بتاع فول','بتاع كبدة',
+                'جنايني','فلاح','مزارع','مربي مواشي','نحال','عامل نظافة','زبال','بواب','حارس عقار','ساعي بريد',
+                'مندوب شحن','دليفري','كاشير','مصفف أرفف','خياط ستائر','منجد','صانع زجاج','فني ألوميتال','فني رخام','حفار آبار',
+                'غواص','منقذ شواطئ','مدرب سباحة','مدرب جيم','مدرب كورة','حكم مباراة','معلق رياضي','محلل رياضي','لاعب محترف','مدير فني',
+                'عالم آثار','مرمم آثار','باحث علمي','كيميائي','فيزيائي','عالم فلك','خبير أرصاد','جيولوجي','مهندس بترول','عامل منجم',
+                'سفير','دبلوماسي','وزير','محافظ','رئيس حي','عمدة','شيخ بلد','خفير','مفتش تموين','مفتش صحة',
+                'أخصائي اجتماعي','طبيب نفسي','لايف كوتش','مدرب تنمية بشرية','يوتيوبر','تيك توكر','بلوجر','بودكاستر','صانع محتوى','ستريمر',
+                'بائع جرائد','ماسح أحذية','منادي سيارات','شيال','عتال','وناش','سائق لودر','سائق حفار','فني مصاعد','عامل بنزينة',
+                'موظف شهر عقاري','موظف بريد','موظف ضرائب','مأذون','خطاط','رسام','نحات','خزاف','نساج','صانع سجاد',
+                'صانع فخار','مبيض نحاس','منجد بلدي','بتاع روبابيكيا','بتاع أنابيب','مصلح ساعات','مصلح نظارات','فني بصريات','فني أطراف صناعية','قابلة',
+                'دادة','جليسة أطفال','مربية','مدبرة منزل','طباخة منزلية','حارس شخصي','بودي جارد','منظم حفلات','دي جي','مصور أفراح',
+                'بائع ورد','بائع بالونات','بهلوان','ساحر','مهرج','لاعب سيرك','مدرب أسود','حارس حديقة حيوان','بيطار','سايس خيل',
+                'مأذون شرعي','إمام مسجد','مؤذن','قارئ قرآن','منشد ديني','قسيس','راهب','باحث تاريخي','مؤرخ','روائي',
+                'شاعر','ناقد أدبي','محرر صحفي','مصحح لغوي','مدير تحرير','ناشر','بائع كتب','صاحب مطبعة','فني طباعة','مصمم أزياء',
+                'عارض أزياء','خياط بدلات','رفّاء ملابس','صانع عطور','عشاب','حكيم شعبي','مدلك','حلاق أطفال','منجد سيارات','فني زجاج سيارات'
+            ],
+            sports: [
+                'الأهلي','الزمالك','الإسماعيلي','المصري البورسعيدي','الاتحاد السكندري','بيراميدز','سموحة','إنبي','المقاولون العرب','غزل المحلة',
+                'سيراميكا كليوباترا','فيوتشر','زد','طلائع الجيش','البنك الأهلي','الجونة','فاركو','أسوان','الترسانة','الأولمبي',
+                'استاد القاهرة','ستاد برج العرب','ستاد السلام','ستاد الدفاع الجوي','ستاد الإسكندرية','ستاد الإسماعيلية','ستاد بورسعيد','مختار التتش','ميت عقبة','أبوظبي',
+                'دوري أبطال أفريقيا','كأس الكونفدرالية','الدوري المصري','كأس مصر','كأس السوبر المصري','كأس الأمم الأفريقية','كأس العالم','دوري أبطال أوروبا','الدوري الإنجليزي','الدوري الإسباني',
+                'ريال مدريد','برشلونة','ليفربول','مانشستر سيتي','مانشستر يونايتد','أرسنال','تشيلسي','بايرن ميونخ','يوفنتوس','ميلان',
+                'إنتر ميلان','باريس سان جيرمان','الهلال السعودي','النصر السعودي','الاتحاد السعودي','الرجاء المغربي','الوداد المغربي','الترجي التونسي','صن داونز','مازيمبي',
+                'تسلل','ضربة جزاء','ركلة حرة','ركنية','رمية تماس','ضربة مرمى','كارت أصفر','كارت أحمر','تقنية الفار','الوقت بدل الضائع',
+                'شوط إضافي','ركلات ترجيح','هاتريك','سوبر هاتريك','كوبري','ترقيصة','مقصية','دبل كيك','صاروخية','أسيست',
+                'جون عالمي','عارضة','قائم','شبكة','حارس مرمى','مدافع','ظهير أيمن','ظهير أيسر','خط وسط','صانع ألعاب',
+                'مهاجم صريح','رأس حربة','جناح طائر','ليبرو','كابتن الفريق','مدير فني','حكم ساحة','حكم راية','مراقب خط','جمهور الدرجة التالتة',
+                'أولتراس','شماريخ','تيشيرت','شورت','شراب طويل','ستارز','شنكار','جوانتي حارس','صفارة حكم','راية تسلل',
+                'كرة القدم','كرة السلة','كرة اليد','الكرة الطائرة','التنس','تنس الطاولة','الاسكواش','السباحة','الغوص','كرة الماء',
+                'الملاكمة','المصارعة','الجودو','التايكوندو','الكاراتيه','الكونغ فو','رفع الأثقال','كمال الأجسام','الجمباز','ألعاب القوى',
+                'سباق 100 متر','الماراثون','الوثب الطويل','الوثب العالي','رمي الرمح','دفع الجلة','ركوب الدراجات','الفروسية','الرماية','القوس والسهم',
+                'المبارزة بالسيف','التجديف','الشراع','الجولف','البولينج','البلياردو','السنوكر','الشطرنج','الدومينو','الطاولة',
+                'كوتشينة','بلايستيشن','فيفا','بيس','فانتازي الدوري الإنجليزي','كابتن الفانتازي','تربل كابتن','بنش بوست','وايلد كارد','سالب أربعة',
+                'قمة الأهلي والزمالك','نهائي القرن','القاضية ممكن','هدف مجدي أفشة','هدف محمد صلاح','هدف أبو تريكة','ركلة جزاء مجدي عبد الغني','تصدي الحضري','دبل كيك عماد متعب','صاروخية شيكابالا',
+                'مراوغة حازم إمام','رأسية حسام حسن','تسديدة أحمد حسن','انطلاقة محمد بركات','تمريرات عبد الله السعيد','مهارة وليد سليمان','قذيفة عمرو السولية','صلابة وائل جمعة','سرعة زيزو','أهداف وسام أبو علي',
+                'صالة الجيم','دمبل','بار حديد','تريدميل','عقلة','متوازي','ضغط','بطن','سكوات','بنش برس',
+                'بروتين','كرياتين','تنشيف','تضخيم','فورمة الساحل','إصابة رباط صليبي','شد عضلي','مزق في الخلفية','كدمة','علاج طبيعي',
+                'معسكر مغلق','فترة إعداد','ميركاتو شتوي','انتقالات صيفية','صفقة القرن','إعارة','فسخ عقد','شرط جزائي','وكيل لاعبين','مؤتمر صحفي',
+                'قرعة البطولة','دور المجموعات','دور الـ 16','ربع النهائي','نصف النهائي','المباراة النهائية','منصة التتويج','كأس البطولة','ميدالية ذهبية','ميدالية فضية',
+                'ميدالية برونزية','الأولمبياد','بارالمبياد','بطولة العالم','كأس القارات','كأس العرب','دورة الألعاب الأفريقية','الروح الرياضية','اللعب النظيف','تعادل سلبي',
+                'ريمونتادا','خسارة ثقيلة','فوز ساحق','شباك نظيفة','كلين شيت','تبديل تكتيكي','خطة 4-3-3','تسلل نصف آلي','كرة ذهبية','أفضل لاعب في أفريقيا',
+                'ملعب خماسي','حجز كورة','تقسيمة','فرقة فائزة','حارس طاير','ضربة ركنية قصيرة','حائط بشري','تسديدة لوب','هدف ذاتي','ضربة بداية'
+            ],
+            music: [
+                'أنت عمري','الأطلال','سيرة الحب','ألف ليلة وليلة','فات الميعاد','بعيد عنك','لسه فاكر','هذه ليلتي','دارت الأيام','حيرت قلبي معاك',
+                'أهواك','قارئة الفنجان','زي الهوى','جبار','موعود','رسالة من تحت الماء','أول مرة تحب يا قلبي','سواح','على حسب وداد قلبي','التوبة',
+                'تخونوه','نبتدي منين الحكاية','أعز الناس','يا خلي القلب','مداح القمر','بلاش تفارق','أنا لك على طول','يا مسافر وحدك','كل ده كان ليه','مضناك جفاه',
+                'حلوة يا بلدي','سالمة يا سلامة','أحسن ناس','تملي معاك','نور العين','يا أجمل عيون','ليلي نهاري','قصاد عيني','علم قلبي','قمرين',
+                'راجع','اللي بيني وبينك','وماله','أصلها بتفرق','يتعلموا','يوم تلات','بالبنط العريض','لقيت الطبطبة','أماكن السهر','رايقة',
+                'بشرة خير','تسلم الأيادي','فيه حاجة تتحب','3 دقات','بنت الجيران','عود البطل','إخواتي','مهرجان لا لا','شيماء','الغزالة رايقة',
+                'سطلانة','الحركة دي','يا منعنع','آه لو لعبت يا زهر','شيبة','مفيش صاحب يتصاحب','دلع تكاتك','فرتكة فرتكة','بونبوناية','كله يرقص',
+                'عم يا صياد','العتبة جزاز','السح الدح إمبو','كامننا','لولاكي','حبيبي يا نور العين','شيك شاك شوك','بنت السلطان','كتاب حياتي يا عين','الناس الرايقة',
+                'يا بتاع النعناع','كدابين','نساي','مشاعر','آه يا ليل','جرح تاني','على بالي','في حتة تانية','حبيبي يا عاشق','أنا مش أناني',
+                'بحبك وحشتيني','تتر مسلسل المال والبنون','تتر ليالي الحلمية','تتر رأفت الهجان','تتر لن أعيش في جلباب أبي','تتر ذئاب الجبل','تتر الضوء الشارد','تتر الكبير أوي','تتر جعفر العمدة','تتر الاختيار',
+                'العود','الطبلة','الرق','الناي','القانون','الكمان','البيانو','الجيتار','الأورج','السمسمية',
+                'المزمار البلدي','الربابة','الدف','الصاجات','الساكسفون','الترومبيت','الدرامز','الباند','الأوبرا','دار الأوبرا المصرية',
+                'مهرجان الموسيقى العربية','مهرجان الجونة','مهرجان القاهرة السينمائي','حفلة لايف','كاريوكي','سماعات بلوتوث','سبوتيفاي','أنغامي','ساوند كلاود','يوتيوب ميوزك',
+                'راديو نجوم إف إم','إذاعة الأغاني','شريط كاسيت','أسطوانة','وكمان','جرامافون','ميكروفون استوديو','أوتوتيون','ريمكس','توزيع شرقي',
+                'مقسوم','صعيدي','ملفوف','موال','تواشيح','إنشاد ديني','مولاي إني ببابك','قمر سيدنا النبي','طلع البدر علينا','رقت عيناي شوقاً',
+                'رمضان جانا','وحوي يا وحوي','أهلاً رمضان','مرحب شهر الصوم','هاتوا الفوانيس يا ولاد','افرحوا يا بنات','والله بعودة يا رمضان','الراجل ده هيجنني','سبحة رمضان','المسحراتي',
+                'يا ليلة العيد','أهلاً بالعيد','الليلة عيد','سنة حلوة يا جميل','انزل يا جميل في الساحة','طلي بالأبيض','كتبوا كتابك','دقوا المزاهر','اتمخطري يا حلوة يا زينة','ليلة الدخلة',
+                'بلادي بلادي','اسلمي يا مصر','يا أغلى اسم في الوجود','مصر التي في خاطري','أحلف بسماها وبترابها','صورة','راجعين','وطني حبيبي','يا حبيبتي يا مصر','أقوى ميكس',
+                'كيفي كده','البخت','دورك جاي','عشري','الغسالة','سيبك من اللي خلع','اتنسيت','مخصماك','وسع وسع','إنتي معلمة',
+                'قلبي دق تلات دقات','حالة حب','يا طبطب','أخاصمك آه','شخبط شخابيط','يا بنات','أنا مش عارفني','بحبك أنا','نفس المكان','كل وعد',
+                'بالورقة والقلم','حبيبي يا عمري','إنت إيه','لو كنت','مسيطرة','سنة الحياة','في عشق البنات','عيش بشوقك','هرمون السعادة','اللوك الجديد',
+                'يا سيدي على الأيام','اللي باعنا خسر دلعنا','ما بلاش','أول حياتي ياما','بحبك يا صاحبي','ابن دمي','أبويا','ست الحبايب','أمي ثم أمي','صباح الخير يا مولاتي',
+                'يا حبيبي تعالى الحقني','طاير يا هوا','على رمش عيونها','سوق الحلاوة جبر','يا حسن يا خولي الجنينة','بهية','عطشان يا صبايا','يا صلاة الزين','عيني بترف','الحلوة دي قامت تعجن',
+                'زوروني كل سنة مرة','شد الحزام','أهو ده اللي صار','طلعت يا محلا نورها','سيد درويش','فريد الأطرش','عبد الوهاب','بليغ حمدي','عمار الشريعي','عمر خيرت'
+            ],
+            animals: [
+                'أسد','نمر','فهد','شيتا','ذئب','ثعلب','ضبع','دب قطبي','دب بني','باندا',
+                'فيل','زرافة','وحيد القرن','فرس النهر','حمار وحشي','غزال','مها','وعل','جاموس بري','ثور',
+                'بقرة','عجل','خروف','كبش','ماعز','جدي','حصان','مهر','حمار','بغل',
+                'جمل','ناقة','لاما','كنغر','كوالا','قرد','شمبانزي','غوريلا','نسناس','إنسان الغاب',
+                'كلب بلدي','كلب جيرمن','كلب هاسكي','كلب جولدن','كلب بيتبول','قطة شيرازي','قطة سيامي','قطة بلدي','أرنب','هامستر',
+                'فأر','جرذ','سنجاب','قنفذ','خلد','خفاش','نمس','ابن عرس','قندس','ثعلب الماء',
+                'تمساح النيل','سحلية','برص','حرباية','ورل','إغوانا','سلحفاة برية','سلحفاة بحرية','ثعبان','كوبرا',
+                'أفعى','أناكوندا','بايثون','ضفدع','علجوم','سلمندر','نعامة','طاووس','ديك رومي','دجاجة',
+                'ديك بلدي','كتكوت','بطة','وزة','حمامة','يمامة','عصفور كناري','ببغاء','كوكاتيل','بومة',
+                'صقر','نسر','عقاب','حدأة','غراب','هدهد','أبو قردان','بجعة','فلامنجو','بطريق',
+                'نورس','لقلق','مالك الحزين','نقار الخشب','طائر الطنان','بلبل','كروان','سمان','حجل','دوري',
+                'حوت أزرق','حوت أحدب','دولفين','قرش أبيض','قرش المطرقة','أخطبوط','حبار','قنديل البحر','نجم البحر','حصان البحر',
+                'سلطعون','كابوريا','جمبري','استاكوزا','محار','لؤلؤة','سمكة بلطي','سمكة بوري','سمكة قرموط','سمكة تونة',
+                'سمكة سلمون','سمكة قرش','سمكة شيطان البحر','ثعبان البحر','سمكة البيرانا','سمكة الزينة','سردين','رنجة','انشوجة','تريسا',
+                'نحلة','ملكة النحل','دبور','نملة','صرصور','ذبانة','ناموسة','فراشة','يرقة','دودة القز',
+                'دودة الأرض','خنفساء','أبو العيد','جرادة','صرصور الليل','يعسوب','عنكبوت','رتيلاء','عقرب','قرادة',
+                'برغوث','قملة','سوسة','عثة','أم أربعة وأربعين','حرباء سيناء','غزال مصري','كبش أروي','قط بري','ثعلب الفنك',
+                'عقاب ذهبي','صقر شاهين','بومة بيضاء','حمام زاجل','عصفور الجنة','ببغاء مكاو','طائر الطوقان','كيوي','إيمو','كاسواري',
+                'ديناصور','تيريكس','ماموث','نمر سيفي','طائر الدودو','وحيد القرن الأبيض','فهد الصياد','نمر الثلوج','ذئب رمادي','ثعلب القطب',
+                'فقمة','أسد البحر','فيل البحر','فظ','قضاعة','خروف البحر','حوت قاتل','أوركا','سمكة المهرج','نيمو',
+                'سمكة السيف','سمكة أبو شراع','سمكة البالون','سمكة الكهف','سرطان الناسك','قواقع','حلزون','بزاقة','علقات','شقائق النعمان',
+                'مرجان','إسفنج البحر','بطريق إمبراطور','نورس البحر','قطرس','بشروش','أبو منجل','طائر الكاتب','صقر الجديان','نسر أصلع',
+                'كناري أصفر','حسون','زرزور','وروار','خضيري','أم قويق','غراب أسود','عقعق','قيق','طائر الفينيق'
+            ],
+            celebs: [
+                'عادل إمام','أحمد زكي','محمود عبد العزيز','نور الشريف','فريد شوقي','رشدي أباظة','عمر الشريف','سعاد حسني','فاتن حمامة','شادية',
+                'إسماعيل ياسين','فؤاد المهندس','شويكار','سمير غانم','دلال عبد العزيز','سهير البابلي','عبد المنعم مدبولي','حسن حسني','سعيد صالح','يونس شلبي',
+                'أحمد حلمي','كريم عبد العزيز','أحمد السقا','محمد هنيدي','علاء ولي الدين','محمد سعد','أحمد مكي','ماجد الكدواني','خالد الصاوي','بيومي فؤاد',
+                'أحمد عز','أمير كرارة','محمد رمضان','تامر حسني','عمرو دياب','محمد منير','أم كلثوم','عبد الحليم حافظ','فريد الأطرش','محمد عبد الوهاب',
+                'شيرين عبد الوهاب','أنغام','أصالة','إليسا','نانسي عجرم','حماقي','تامر عاشور','بهاء سلطان','حكيم','أحمد عدوية',
+                'حسن شاكوش','حمو بيكا','عمر كمال','ويجز','مروان بابلو','أبيوسف','عفروتو','مروان موسى','ليجي سي','كايروكي',
+                'أمير عيد','منير','على الحجار','مدحت صالح','هاني شاكر','إيهاب توفيق','مصطفى قمر','هشام عباس','حميد الشاعري','محمد فؤاد',
+                'منى زكي','ياسمين عبد العزيز','دنيا سمير غانم','إيمي سمير غانم','نيللي كريم','هند صبري','منة شلبي','غادة عادل','يسرا','ليلى علوي',
+                'إلهام شاهين','عبلة كامل','ميمي جمال','إنعام سالوسة','سوسن بدر','هالة فاخر','روجينا','مي عمر','ياسمين صبري','هنا الزاهد',
+                'أسماء جلال','أمينة خليل','جميلة عوض','تارا عماد','هدى المفتي','سلمى أبو ضيف','عائشة بن أحمد','درة','نور','شيرين رضا',
+                'محمد صلاح','أبو تريكة','محمود الخطيب','حسن شحاتة','حسام حسن','إبراهيم حسن','عصام الحضري','وائل جمعة','أحمد حسن','عماد متعب',
+                'محمد بركات','حازم إمام','شيكابالا','أحمد سيد زيزو','إمام عاشور','محمد الشناوي','مجدي أفشة','حسين الشحات','أكرم توفيق','محمد عبد المنعم',
+                'عمر مرموش','مصطفى محمد','تريزيجيه','محمد النني','أحمد حجازي','طارق حامد','عبد الله السعيد','رمضان صبحي','أحمد فتحي','حسام غالي',
+                'ميدو','عمرو زكي','محمد زيدان','هاني رمزي','طه إسماعيل','محمود الجوهري','مدحت شلبي','أيمن الكاشف','عصام الشوالي','حفيظ دراجي',
+                'أحمد شوبير','إبراهيم فايق','سيف زاهر','تامر أمين','عمرو أديب','لميس الحديدي','منى الشاذلي','إسعاد يونس','باسم يوسف','أحمد أمين',
+                'أكرم حسني','هشام ماجد','شيكو','علي ربيع','مصطفى خاطر','حمدي الميرغني','محمد عبد الرحمن','أوس أوس','كريم محمود عبد العزيز','أحمد فهمي',
+                'يوسف الشريف','آسر ياسين','ظافر العابدين','باسل خياط','تيم حسن','قصي خولي','أياد نصار','عمرو يوسف','أحمد داود','محمد ممدوح',
+                'محمد فراج','طاهر أبو زيد','مجدي يعقوب','أحمد زويل','فاروق الباز','مصطفى محمود','نجيب محفوظ','طه حسين','عباس العقاد','توفيق الحكيم',
+                'أحمد شوقي','حافظ إبراهيم','نزار قباني','محمود درويش','أحمد فؤاد نجم','صلاح جاهين','عبد الرحمن الأبنودي','الشيخ الشعراوي','الشيخ النقشبندي','الشيخ المنشاوي',
+                'الشيخ عبد الباسط','الشيخ الحصري','كريستيانو رونالدو','ليونيل ميسي','نيمار','مبابي','هالاند','بنزيما','مودريتش','دي بروين',
+                'بيب جوارديولا','يورجن كلوب','كارلو أنشيلوتي','زين الدين زيدان','جوزيه مورينيو','مارادونا','بيليه','رونالدينيو','الظاهرة رونالدو','زلاتان إبراهيموفيتش',
+                'نور الشربيني','علي فرج','محمد الشوربجي','رنيم الوليلي','فريدة عثمان','أحمد الجندي','سارة سمير','هداية ملاك','سيف عيسى','بيج رامي',
+                'يوسف شاهين','مروان حامد','شريف عرفة','داود عبد السيد','خالد يوسف','كاملة أبو ذكري','تامر محسن','بيتر ميمي','محمد سامي','أحمد خالد موسى'
+            ]
+        };
+
+        // Build deduplicated 2,700+ cards database across 9 categories
+        const CARDS_BY_CATEGORY = {};
+        CATEGORIES_META.forEach(cat => {
+            const seen = new Set();
+            const list = [];
+            (RAW_BANK[cat.id] || []).forEach(title => {
+                const clean = title.trim();
+                if (clean && !seen.has(clean)) {
+                    seen.add(clean);
+                    list.push({ title: clean, emoji: cat.emoji, catId: cat.id });
+                }
+            });
+            CARDS_BY_CATEGORY[cat.id] = list;
+        });
+
+        function getTotalAvailableCardsCount() {
+            let count = 0;
+            state.selectedCategories.forEach(catId => {
+                count += (CARDS_BY_CATEGORY[catId]?.length || 0);
+            });
+            if (state.mixCustomSquad && state.customSquadRaw.trim()) {
+                count += parseCustomSquadCards().length;
+            }
+            return count;
+        }
+
+        function parseCustomSquadCards() {
+            if (!state.customSquadRaw) return [];
+            return state.customSquadRaw
+                .split(/[\n,،]+/)
+                .map(s => s.trim())
+                .filter(s => s.length >= 2)
+                .slice(0, 30)
+                .map(title => ({ title, emoji: '👑', catId: 'squad' }));
+        }
+
+        function getSelectedCardPool() {
+            const pool = [];
+            const cats = state.selectedCategories.length > 0
+                ? state.selectedCategories
+                : CATEGORIES_META.map(c => c.id);
+            cats.forEach(catId => {
+                if (CARDS_BY_CATEGORY[catId]) pool.push(...CARDS_BY_CATEGORY[catId]);
+            });
+            if (state.mixCustomSquad) {
+                pool.push(...parseCustomSquadCards());
+            }
+            return pool;
+        }
+
+        // ====================================================================
+        // D. GAME STATE & CORE HELPERS
+        // ====================================================================
+        const EGYPTIAN_NAMES = ['يوسف', 'عمر', 'مريم', 'نور', 'كريم', 'سارة', 'أحمد', 'دينا'];
+        const SESSION_STORAGE_KEY = 'msh_session';
+        let turnTransitionTimeout = null;
+        let toastTimeout = null;
+        let turnClockInterval = null;
+
+        let state = {
+            appMode: 'sandbox',          // 'sandbox' | 'online'
+            viewMode: 'single',          // 'single' | 'grid'
+            focusedPlayerId: 0,
+            roomCode: 'MSH1',
+            selectedCategories: CATEGORIES_META.map(c => c.id),
+            bombCount: 2,                // 1..4 bombs out of 4 remaining slots (6 + 6 + 4 = 16)
+            turnTimeLimit: 0,            // 0 = open, or 20, 30, 45, 60 seconds
+            turnTimeLeft: 0,
+            turnDeadline: 0,
+            customSquadRaw: '',
+            mixCustomSquad: true,
+            usedCardTitles: [],
+            nominatedCardId: null,
+            nominatedByPlayerId: null,
+            playerStats: {},
+            status: 'lobby',             // 'lobby' | 'playing' | 'victory'
+            victoryReason: '',
+            winnerTeam: null,
+            teamNames: { A: 'الفريق البرتقالي', B: 'الفريق البلاتيني' },
+            players: [
+                { id: 0, name: 'يوسف', isHost: true,  team: 'A', slot: 1 },
+                { id: 1, name: 'عمر',  isHost: false, team: 'A', slot: 2 },
+                { id: 2, name: 'مريم', isHost: false, team: 'B', slot: 1 },
+                { id: 3, name: 'نور',  isHost: false, team: 'B', slot: 2 }
+            ],
+            scores: { A: 0, B: 0 },
+            sabotageUsed: { A: false, B: false },
+            roundNumber: 1,
+            turnsInRound: 0,
+            activeTeam: 'A',
+            phase: 'wagering',           // 'wagering' | 'guessing' | 'turnTransition'
+            pendingWager: null,
+            pendingClueWord: '',
+            confirmedWager: null,
+            confirmedClueWord: '',
+            guessesMadeInTurn: 0,
+            grid: [],
+            displayOrder: Array.from({ length: 16 }, (_, i) => i),
+            lastRevealedCardId: null,
+            activeSabotageEffect: null,
+            sabotageEndTime: 0,
+            sabotageSecondsLeft: 0,
+            sabotageTimerInterval: null,
+            peekCardId: null,
+            peekCallerTeam: null,
+            sabotageModalCallerTeam: null,
+            foulModalCallerTeam: null,
+            liveLog: 'أهلاً بكم في MSH! أول مايك 🎙️👑 في كل فريق هو التيم ليدر — وصاحب الروم ⭐ يضبط الإعدادات ويبدأ الجيم!'
+        };
+
+        function escapeHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function shuffleArray(arr) {
+            const a = [...arr];
+            for (let i = a.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [a[i], a[j]] = [a[j], a[i]];
+            }
+            return a;
+        }
+
+        function getWagerReward(wager) {
+            const rem = state.grid.filter(c => c.owner === state.activeTeam && !c.revealed).length;
+            const bonus = wager >= 2 ? 3 : 0;
+            return Math.min(10, wager + bonus + (wager === rem && wager >= 4 ? 3 : 0));
+        }
+
+        function ensurePlayerStat(playerId) {
+            if (!state.playerStats) state.playerStats = {};
+            if (!state.playerStats[playerId]) {
+                state.playerStats[playerId] = { correct: 0, mistakes: 0, sabotages: 0, maxWagerWon: 0 };
+            }
+            return state.playerStats[playerId];
+        }
+
+        function updateLiveLog(msg) {
+            state.liveLog = msg;
+            const el = document.getElementById('liveLogText');
+            if (el) el.textContent = msg;
+        }
+
+        function showToast(msg, borderClass = 'border-mshOrange') {
+            const el = document.getElementById('toastBanner');
+            if (!el) return;
+            el.textContent = msg;
+            el.className = `fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-panel/95 border-2 ${borderClass} text-white text-xs font-black shadow-2xl transition-all duration-200 max-w-[92vw] text-center`;
+            el.classList.remove('hidden');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => el.classList.add('hidden'), 2800);
+        }
+
+        function copyTextFallback(text) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand('copy'); } catch (e) {}
+            document.body.removeChild(ta);
+        }
+
+        function saveLocalSession() {
+            if (state.appMode !== 'online') return;
+            try {
+                const me = state.players.find(p => p.id === state.focusedPlayerId);
+                if (me) {
+                    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
+                        roomCode: state.roomCode,
+                        playerName: me.name,
+                        uid: MY_DEVICE_ID
+                    }));
+                }
+            } catch (e) {}
+        }
+
+        function clearLocalSession() {
+            try { localStorage.removeItem(SESSION_STORAGE_KEY); } catch (e) {}
+        }
+
+        function clearAllTimers() {
+            state.activeSabotageEffect = null;
+            state.sabotageEndTime = 0;
+            state.sabotageSecondsLeft = 0;
+            state.peekCardId = null;
+            state.peekCallerTeam = null;
+            clearInterval(state.sabotageTimerInterval);
+            state.sabotageTimerInterval = null;
+            clearInterval(turnClockInterval);
+            turnClockInterval = null;
+            state.turnTimeLeft = 0;
+            state.turnDeadline = 0;
+            clearTimeout(turnTransitionTimeout);
+            turnTransitionTimeout = null;
+            const clockBadge = document.getElementById('turnClockBadge');
+            if (clockBadge) clockBadge.classList.add('hidden');
+        }
+
+        function triggerConfetti() {
+            const canvas = document.getElementById('confettiCanvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            const colors = ['#FF6B00', '#FF9E2C', '#F4F4F5', '#FBBF24', '#FFFFFF'];
+            const pieces = Array.from({ length: 85 }, () => ({
+                x: Math.random() * canvas.width,
+                y: -20 - Math.random() * 140,
+                w: 6 + Math.random() * 6,
+                h: 4 + Math.random() * 5,
+                color: colors[Math.floor(Math.random() * colors.length)],
+                vx: (Math.random() - 0.5) * 4,
+                vy: 2.5 + Math.random() * 4.5,
+                rot: Math.random() * Math.PI * 2,
+                vrot: (Math.random() - 0.5) * 0.2
+            }));
+            let frames = 0;
+            function step() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                pieces.forEach(p => {
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.rot += p.vrot;
+                    ctx.save();
+                    ctx.translate(p.x, p.y);
+                    ctx.rotate(p.rot);
+                    ctx.fillStyle = p.color;
+                    ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+                    ctx.restore();
+                });
+                frames++;
+                if (frames < 120) requestAnimationFrame(step);
+                else ctx.clearRect(0, 0, canvas.width, canvas.height);
+            }
+            requestAnimationFrame(step);
+        }
+
+        // ====================================================================
+        // E. ONLINE SYNC (FIREBASE REALTIME DATABASE)
+        // ====================================================================
+        function serializeSyncState() {
+            return {
+                roomCode: state.roomCode,
+                selectedCategories: state.selectedCategories,
+                bombCount: state.bombCount,
+                turnTimeLimit: state.turnTimeLimit,
+                turnDeadline: state.turnDeadline,
+                customSquadRaw: state.customSquadRaw,
+                mixCustomSquad: state.mixCustomSquad,
+                usedCardTitles: state.usedCardTitles,
+                nominatedCardId: state.nominatedCardId,
+                nominatedByPlayerId: state.nominatedByPlayerId,
+                playerStats: state.playerStats,
+                status: state.status,
+                victoryReason: state.victoryReason,
+                winnerTeam: state.winnerTeam,
+                teamNames: state.teamNames,
+                players: state.players,
+                scores: state.scores,
+                sabotageUsed: state.sabotageUsed,
+                roundNumber: state.roundNumber,
+                turnsInRound: state.turnsInRound,
+                activeTeam: state.activeTeam,
+                phase: state.phase,
+                pendingWager: state.pendingWager,
+                pendingClueWord: state.pendingClueWord,
+                confirmedWager: state.confirmedWager,
+                confirmedClueWord: state.confirmedClueWord,
+                guessesMadeInTurn: state.guessesMadeInTurn,
+                grid: state.grid,
+                displayOrder: state.displayOrder,
+                lastRevealedCardId: state.lastRevealedCardId,
+                activeSabotageEffect: state.activeSabotageEffect,
+                sabotageEndTime: state.sabotageEndTime,
+                peekCardId: state.peekCardId,
+                peekCallerTeam: state.peekCallerTeam,
+                liveLog: state.liveLog,
+                updatedAt: Date.now()
+            };
+        }
+
+        async function syncOnlineState() {
+            if (state.appMode !== 'online' || !rtdb || !state.roomCode) return;
+            try {
+                await rtdb.ref(`rooms/${state.roomCode}`).set(serializeSyncState());
+            } catch (e) {
+                console.error('RTDB sync error:', e);
+                showToast('⚠️ تعذر تحديث الغرفة — تأكد من قواعد Realtime Database!', 'border-bombRed');
+            }
+        }
+
+        function detachRoomListener() {
+            if (currentRoomRef && currentRoomListener) {
+                currentRoomRef.off('value', currentRoomListener);
+            }
+            currentRoomRef = null;
+            currentRoomListener = null;
+        }
+
+        function subscribeToOnlineRoom(code) {
+            detachRoomListener();
+            if (!rtdb) return;
+            currentRoomRef = rtdb.ref(`rooms/${code}`);
+            currentRoomListener = currentRoomRef.on('value', (snap) => {
+                if (!snap.exists()) return;
+                const d = snap.val();
+                Object.assign(state, {
+                    roomCode: d.roomCode || code,
+                    selectedCategories: d.selectedCategories || CATEGORIES_META.map(c => c.id),
+                    bombCount: d.bombCount ?? 2,
+                    turnTimeLimit: d.turnTimeLimit ?? 0,
+                    turnDeadline: d.turnDeadline ?? 0,
+                    customSquadRaw: d.customSquadRaw || '',
+                    mixCustomSquad: d.mixCustomSquad ?? true,
+                    usedCardTitles: d.usedCardTitles || [],
+                    nominatedCardId: d.nominatedCardId ?? null,
+                    nominatedByPlayerId: d.nominatedByPlayerId ?? null,
+                    playerStats: d.playerStats || {},
+                    status: d.status || 'lobby',
+                    victoryReason: d.victoryReason || '',
+                    winnerTeam: d.winnerTeam ?? null,
+                    teamNames: d.teamNames || { A: 'الفريق البرتقالي', B: 'الفريق البلاتيني' },
+                    players: d.players || [],
+                    scores: d.scores || { A: 0, B: 0 },
+                    sabotageUsed: d.sabotageUsed || { A: false, B: false },
+                    roundNumber: d.roundNumber || 1,
+                    turnsInRound: d.turnsInRound || 0,
+                    activeTeam: d.activeTeam || 'A',
+                    phase: d.phase || 'wagering',
+                    pendingWager: d.pendingWager ?? null,
+                    pendingClueWord: d.pendingClueWord || '',
+                    confirmedWager: d.confirmedWager ?? null,
+                    confirmedClueWord: d.confirmedClueWord || '',
+                    guessesMadeInTurn: d.guessesMadeInTurn || 0,
+                    grid: d.grid || [],
+                    displayOrder: d.displayOrder || Array.from({ length: 16 }, (_, i) => i),
+                    lastRevealedCardId: d.lastRevealedCardId ?? null,
+                    activeSabotageEffect: d.activeSabotageEffect ?? null,
+                    sabotageEndTime: d.sabotageEndTime ?? 0,
+                    peekCardId: d.peekCardId ?? null,
+                    peekCallerTeam: d.peekCallerTeam ?? null,
+                    liveLog: d.liveLog || ''
+                });
+
+                const me = state.players.find(p => p.uid === MY_DEVICE_ID);
+                if (me) state.focusedPlayerId = me.id;
+
+                if (state.turnTimeLimit > 0 && state.turnDeadline > Date.now() && state.status === 'playing' && state.phase !== 'turnTransition') {
+                    if (!turnClockInterval) startTurnClock(true);
+                } else if (!state.turnTimeLimit || state.turnDeadline <= Date.now()) {
+                    clearInterval(turnClockInterval);
+                    turnClockInterval = null;
+                    state.turnTimeLeft = 0;
+                    const clockBadge = document.getElementById('turnClockBadge');
+                    if (clockBadge) clockBadge.classList.add('hidden');
+                }
+
+                if (state.activeSabotageEffect && state.sabotageEndTime > Date.now()) {
+                    const secs = Math.ceil((state.sabotageEndTime - Date.now()) / 1000);
+                    if (!state.sabotageTimerInterval) startTimedSabotage(state.activeSabotageEffect, secs, true);
+                } else if (!state.activeSabotageEffect) {
+                    clearInterval(state.sabotageTimerInterval);
+                    state.sabotageTimerInterval = null;
+                    state.sabotageSecondsLeft = 0;
+                    state.peekCardId = null;
+                    state.peekCallerTeam = null;
+                }
+
+                updateLiveLog(state.liveLog);
+                renderAll();
+            });
+        }
+
+        // ====================================================================
+        // F. LANDING, SANDBOX & LOBBY ACTIONS
+        // ====================================================================
+        function showGameShell(mode) {
+            document.getElementById('landingScreen').classList.add('hidden');
+            document.getElementById('gameShell').classList.remove('hidden');
+            const sandboxCtrl = document.getElementById('sandboxControls');
+            if (sandboxCtrl) {
+                sandboxCtrl.classList.toggle('hidden', mode === 'online');
+            }
+            document.getElementById('headerRoomCode').textContent = state.roomCode;
+            updateLiveLog(state.liveLog);
+            renderAll();
+        }
+
+        window.createOnlineRoom = async function() {
+            SoundFX.click();
+            const name = document.getElementById('onlinePlayerName').value.trim();
+            if (!name) { showToast('✍️ اكتب اسمك الأول!', 'border-mshOrange'); return; }
+            if (!rtdb) {
+                showToast('⚠️ تعذر الاتصال بسيرفر Firebase — تأكد من الإنترنت!', 'border-bombRed');
+                return;
+            }
+
+            cleanupStaleRooms();
+
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
+
+            clearAllTimers();
+            state.appMode = 'online';
+            state.viewMode = 'single';
+            state.roomCode = code;
+            state.bombCount = 2;
+            state.status = 'lobby';
+            state.usedCardTitles = [];
+            state.playerStats = {};
+            state.teamNames = { A: 'الفريق البرتقالي', B: 'الفريق البلاتيني' };
+            state.players = [{ id: 0, uid: MY_DEVICE_ID, name, isHost: true, team: 'A', slot: 1 }];
+            state.focusedPlayerId = 0;
+            state.scores = { A: 0, B: 0 };
+            state.sabotageUsed = { A: false, B: false };
+            state.liveLog = `🌐 تم إنشاء غرفة MSH بكود (${code}) — ابعت رابط الدعوة لأصحابك!`;
+
+            saveLocalSession();
+            await syncOnlineState();
+            subscribeToOnlineRoom(code);
+            showGameShell('online');
+        };
+
+        window.joinOnlineRoom = async function(autoSilent = false) {
+            if (!autoSilent) SoundFX.click();
+            const name = document.getElementById('onlinePlayerName').value.trim();
+            const code = document.getElementById('onlineJoinCode').value.trim().toUpperCase();
+            if (!name || code.length < 4) {
+                if (!autoSilent) showToast('✍️ اكتب اسمك وكود الغرفة (4 حروف)!', 'border-mshOrange');
+                return false;
+            }
+            if (!rtdb) {
+                if (!autoSilent) showToast('⚠️ تعذر الاتصال بالسيرفر — تأكد من الإنترنت!', 'border-bombRed');
+                return false;
+            }
+
+            try {
+                const snap = await rtdb.ref(`rooms/${code}`).once('value');
+                if (!snap.exists()) {
+                    clearLocalSession();
+                    if (!autoSilent) showToast('❌ مفيش غرفة بالكود ده أو انتهت صلاحيتها!', 'border-bombRed');
+                    return false;
+                }
+                const data = snap.val();
+                const players = data.players || [];
+                let me = players.find(p => p.uid === MY_DEVICE_ID);
+                if (me) {
+                    me.name = name;
+                } else {
+                    if (players.length >= 8) {
+                        if (!autoSilent) showToast('🚫 الغرفة مكتملة (8/8)!', 'border-bombRed');
+                        return false;
+                    }
+                    const countA = players.filter(p => p.team === 'A').length;
+                    const countB = players.filter(p => p.team === 'B').length;
+                    let team = null, slot = null;
+                    if (countA <= countB && countA < 4) { team = 'A'; slot = countA + 1; }
+                    else if (countB < 4) { team = 'B'; slot = countB + 1; }
+                    const nextId = players.reduce((max, p) => Math.max(max, p.id), -1) + 1;
+                    me = { id: nextId, uid: MY_DEVICE_ID, name, isHost: false, team, slot };
+                    players.push(me);
+                }
+
+                clearAllTimers();
+                state.appMode = 'online';
+                state.viewMode = 'single';
+                state.roomCode = code;
+                state.focusedPlayerId = me.id;
+                Object.assign(state, data, { players });
+                state.liveLog = autoSilent ? `🔄 عاد (${name}) للغرفة تلقائياً!` : `✅ انضم (${name}) إلى غرفة MSH!`;
+
+                saveLocalSession();
+                await syncOnlineState();
+                subscribeToOnlineRoom(code);
+                showGameShell('online');
+                return true;
+            } catch (err) {
+                console.error('Join room error:', err);
+                if (!autoSilent) showToast('⚠️ خطأ في دخول الغرفة!', 'border-bombRed');
+                return false;
+            }
+        };
+
+        (async function bootstrapSessionAndUrl() {
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const urlRoom = (params.get('room') || '').trim().toUpperCase();
+                const savedRaw = localStorage.getItem(SESSION_STORAGE_KEY);
+                const saved = savedRaw ? JSON.parse(savedRaw) : null;
+
+                if (urlRoom) {
+                    document.getElementById('onlineJoinCode').value = urlRoom.slice(0, 4);
+                    if (saved && saved.playerName) {
+                        document.getElementById('onlinePlayerName').value = saved.playerName;
+                    }
+                    showToast(`🔗 جاهز لدخول غرفة (${urlRoom.slice(0, 4)}) — اكتب اسمك واضغط دخول!`, 'border-mshOrange');
+                } else if (saved && saved.roomCode && saved.playerName) {
+                    document.getElementById('onlinePlayerName').value = saved.playerName;
+                    document.getElementById('onlineJoinCode').value = saved.roomCode;
+                    await window.joinOnlineRoom(true);
+                }
+            } catch (e) {}
+        })();
+
+        window.enterSandboxMode = function() {
+            SoundFX.click();
+            clearLocalSession();
+            detachRoomListener();
+            state.appMode = 'sandbox';
+            state.roomCode = 'MSH1';
+            applyPreset(2);
+            showGameShell('sandbox');
+        };
+
+        window.exitToLanding = function() {
+            SoundFX.click();
+            clearAllTimers();
+            clearLocalSession();
+            detachRoomListener();
+            document.getElementById('gameShell').classList.add('hidden');
+            document.getElementById('landingScreen').classList.remove('hidden');
+        };
+
+        window.copyInviteLink = function() {
+            SoundFX.click();
+            try {
+                const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${state.roomCode}`;
+                copyTextFallback(inviteUrl);
+                showToast(`🔗 تم نسخ رابط الدعوة المباشر لغرفة (${state.roomCode})!`, 'border-mshOrange');
+            } catch (e) {
+                copyTextFallback(state.roomCode);
+                showToast(`📋 تم نسخ كود الغرفة (${state.roomCode})!`, 'border-mshOrange');
+            }
+        };
+
+        window.openRulesModal = function() {
+            SoundFX.click();
+            document.getElementById('rulesModal').classList.remove('hidden');
+        };
+        window.closeRulesModal = function() {
+            SoundFX.click();
+            document.getElementById('rulesModal').classList.add('hidden');
+        };
+
+        window.applyPreset = function(perTeam) {
+            SoundFX.click();
+            clearAllTimers();
+            state.status = 'lobby';
+            state.teamNames = { A: 'الفريق البرتقالي', B: 'الفريق البلاتيني' };
+            state.players = [];
+            for (let i = 0; i < perTeam; i++) {
+                state.players.push({ id: i, name: EGYPTIAN_NAMES[i], isHost: i === 0, team: 'A', slot: i + 1 });
+            }
+            for (let i = 0; i < perTeam; i++) {
+                state.players.push({ id: perTeam + i, name: EGYPTIAN_NAMES[perTeam + i], isHost: false, team: 'B', slot: i + 1 });
+            }
+            state.focusedPlayerId = 0;
+            updateLiveLog(`⚡ تم تجهيز وضع (${perTeam} ضد ${perTeam}) في المختبر!`);
+            renderAll();
+        };
+
+        window.addSandboxPlayer = function() {
+            if (state.players.length >= 8) {
+                showToast('الحد الأقصى للغرفة 8 لاعبين (4 ضد 4)!', 'border-mshOrange');
+                return;
+            }
+            SoundFX.click();
+            const nextId = state.players.reduce((max, p) => Math.max(max, p.id), -1) + 1;
+            const name = EGYPTIAN_NAMES[nextId % EGYPTIAN_NAMES.length] + (nextId >= 8 ? ' 2' : '');
+            const countA = state.players.filter(p => p.team === 'A').length;
+            const countB = state.players.filter(p => p.team === 'B').length;
+            let team = null, slot = null;
+            if (countA <= countB && countA < 4) { team = 'A'; slot = countA + 1; }
+            else if (countB < 4) { team = 'B'; slot = countB + 1; }
+            state.players.push({ id: nextId, name, isHost: false, team, slot });
+            state.focusedPlayerId = nextId;
+            updateLiveLog(`➕ انضم (${name}) إلى الغرفة!`);
+            renderAll();
+        };
+
+        window.switchFocusedPlayer = function(id) {
+            SoundFX.click();
+            state.focusedPlayerId = id;
+            renderAll();
+        };
+
+        window.toggleViewMode = function() {
+            SoundFX.click();
+            state.viewMode = state.viewMode === 'single' ? 'grid' : 'single';
+            const btn = document.getElementById('btnToggleViewMode');
+            if (btn) btn.textContent = state.viewMode === 'single' ? '📱 كل الشاشات' : '👤 شاشة واحدة';
+            renderAll();
+        };
+
+        function normalizeTeamSlots(team) {
+            const members = state.players.filter(p => p.team === team).sort((a, b) => (a.slot || 99) - (b.slot || 99));
+            members.forEach((m, idx) => { m.slot = idx + 1; });
+        }
+
+        window.joinTeamSlot = function(playerId, team, desiredSlot) {
+            const player = state.players.find(p => p.id === playerId);
+            if (!player || state.status !== 'lobby') return;
+            const teamMembers = state.players.filter(p => p.team === team);
+            if (player.team !== team && teamMembers.length >= 4) {
+                showToast('هذا الفريق مكتمل (4/4 لاعبين)!', 'border-bombRed');
+                return;
+            }
+            SoundFX.click();
+            const oldTeam = player.team;
+            const occupant = state.players.find(p => p.team === team && p.slot === desiredSlot && p.id !== playerId);
+            if (occupant) {
+                occupant.team = oldTeam;
+                occupant.slot = player.slot;
+            }
+            player.team = team;
+            player.slot = desiredSlot;
+            normalizeTeamSlots('A');
+            normalizeTeamSlots('B');
+            updateLiveLog(`🎙️ (${player.name}) انضم إلى ${state.teamNames[team]} في مايك #${player.slot}`);
+            syncOnlineState();
+            renderAll();
+        };
+
+        window.renameTeam = function(team, newName) {
+            const clean = newName.trim();
+            if (!clean) return;
+            state.teamNames[team] = clean.slice(0, 18);
+            syncOnlineState();
+            renderAll();
+        };
+
+        window.swapLeaderWithMember = function(team, targetPlayerId) {
+            const leader = state.players.find(p => p.team === team && p.slot === 1);
+            const target = state.players.find(p => p.id === targetPlayerId && p.team === team);
+            if (!leader || !target || leader.id === target.id) return;
+            if (state.status === 'playing' && state.activeTeam === team && state.phase !== 'wagering') {
+                showToast('لا يمكن تبديل الواصف أثناء التخمين!', 'border-mshOrange');
+                return;
+            }
+            SoundFX.toggle(true);
+            const oldSlot = target.slot;
+            target.slot = 1;
+            leader.slot = oldSlot;
+            updateLiveLog(`🔄 التيم ليدر (${leader.name}) سلّم المايك #1 إلى (${target.name}) في ${state.teamNames[team]}!`);
+            syncOnlineState();
+            renderAll();
+        };
+
+        window.kickTeamMember = function(team, targetPlayerId) {
+            const target = state.players.find(p => p.id === targetPlayerId && p.team === team);
+            if (!target || target.slot === 1) return;
+            SoundFX.neutral();
+            target.team = null;
+            target.slot = null;
+            normalizeTeamSlots(team);
+            updateLiveLog(`🚫 تم استبعاد (${target.name}) من ${state.teamNames[team]} إلى قائمة الانتظار!`);
+            syncOnlineState();
+            renderAll();
+        };
+
+        window.toggleCategory = function(catId) {
+            SoundFX.click();
+            const idx = state.selectedCategories.indexOf(catId);
+            if (idx >= 0) {
+                if (state.selectedCategories.length === 1) {
+                    showToast('يجب اختيار تصنيف واحد على الأقل!', 'border-mshOrange');
+                    return;
+                }
+                state.selectedCategories.splice(idx, 1);
+            } else {
+                state.selectedCategories.push(catId);
+            }
+            syncOnlineState();
+            renderAll();
+        };
+
+        window.selectAllCategories = function() {
+            SoundFX.toggle(true);
+            state.selectedCategories = CATEGORIES_META.map(c => c.id);
+            syncOnlineState();
+            renderAll();
+        };
+
+        window.setBombCount = function(count) {
+            SoundFX.click();
+            state.bombCount = count;
+            syncOnlineState();
+            renderAll();
+        };
+
+        window.setTurnTimeLimit = function(sec) {
+            SoundFX.click();
+            state.turnTimeLimit = sec;
+            syncOnlineState();
+            renderAll();
+        };
+
+        window.updateCustomSquadText = function(val) {
+            state.customSquadRaw = val;
+            syncOnlineState();
+            const countEl = document.getElementById('totalPoolCountDisplay');
+            if (countEl) countEl.textContent = getTotalAvailableCardsCount().toLocaleString('ar-EG');
+        };
+
+        window.toggleMixCustomSquad = function() {
+            SoundFX.click();
+            state.mixCustomSquad = !state.mixCustomSquad;
+            syncOnlineState();
+            renderAll();
+        };
+
+        window.resetToLobby = function() {
+            SoundFX.toggle(false);
+            clearAllTimers();
+            state.status = 'lobby';
+            state.victoryReason = '';
+            state.winnerTeam = null;
+            state.scores = { A: 0, B: 0 };
+            state.sabotageUsed = { A: false, B: false };
+            state.roundNumber = 1;
+            state.turnsInRound = 0;
+            state.activeTeam = 'A';
+            state.phase = 'wagering';
+            state.pendingWager = null;
+            state.pendingClueWord = '';
+            state.confirmedWager = null;
+            state.confirmedClueWord = '';
+            state.guessesMadeInTurn = 0;
+            state.nominatedCardId = null;
+            state.nominatedByPlayerId = null;
+            state.displayOrder = Array.from({ length: 16 }, (_, i) => i);
+            state.lastRevealedCardId = null;
+            updateLiveLog('🔄 رجعنا لصالة الغرفة! ظبطوا الفرق والتصنيفات والقنابل.');
+            syncOnlineState();
+            renderAll();
+        };
+
+        // ====================================================================
+        // G. GAMEPLAY ENGINE (START, WAGER, DOUBLE-CLICK NOMINATE, SABOTAGE)
+        // ====================================================================
+        function generateGrid664(bombCount) {
+            const pool = getSelectedCardPool();
+            const usedSet = new Set(state.usedCardTitles || []);
+            let fresh = pool.filter(item => !usedSet.has(item.title));
+            if (fresh.length < 16) {
+                state.usedCardTitles = [];
+                fresh = [...pool];
+            }
+            const chosenCards = shuffleArray(fresh).slice(0, 16);
+            chosenCards.forEach(c => state.usedCardTitles.push(c.title));
+
+            const neutralCount = 4 - bombCount;
+            const owners = shuffleArray([
+                ...Array(6).fill('A'),
+                ...Array(6).fill('B'),
+                ...Array(bombCount).fill('bomb'),
+                ...Array(neutralCount).fill('neutral')
+            ]);
+
+            return chosenCards.map((item, idx) => ({
+                id: idx,
+                title: item.title,
+                emoji: item.emoji,
+                isCustom: item.catId === 'squad',
+                owner: owners[idx],
+                revealed: false
+            }));
+        }
+
+        function startTurnClock(isRemoteSync = false) {
+            clearInterval(turnClockInterval);
+            if (!state.turnTimeLimit || state.turnTimeLimit <= 0) {
+                const badge = document.getElementById('turnClockBadge');
+                if (badge) badge.classList.add('hidden');
+                return;
+            }
+            if (!isRemoteSync) {
+                state.turnDeadline = Date.now() + state.turnTimeLimit * 1000;
+            }
+            const badge = document.getElementById('turnClockBadge');
+            const valEl = document.getElementById('turnClockValue');
+            if (badge) badge.classList.remove('hidden');
+
+            turnClockInterval = setInterval(() => {
+                const left = Math.max(0, Math.ceil((state.turnDeadline - Date.now()) / 1000));
+                state.turnTimeLeft = left;
+                if (valEl) valEl.textContent = left;
+                if (left > 0 && left <= 5) SoundFX.tick(true);
+                if (left <= 0) {
+                    clearInterval(turnClockInterval);
+                    turnClockInterval = null;
+                    if (badge) badge.classList.add('hidden');
+                    if (state.status === 'playing' && state.phase !== 'turnTransition') {
+                        if (state.phase === 'guessing' && state.guessesMadeInTurn > 0) {
+                            const pts = state.guessesMadeInTurn;
+                            state.scores[state.activeTeam] += pts;
+                            SoundFX.cashIn();
+                            updateLiveLog(`⏱️ انتهى الوقت! تم تأمين +${pts} نقطة تلقائياً لفريق ${state.teamNames[state.activeTeam]}.`);
+                        } else {
+                            SoundFX.neutral();
+                            updateLiveLog(`⏱️ انتهى وقت التفكير! انتقل الدور إلى الفريق المنافس.`);
+                        }
+                        state.nominatedCardId = null;
+                        state.nominatedByPlayerId = null;
+                        state.phase = 'turnTransition';
+                        syncOnlineState();
+                        renderAll();
+                        turnTransitionTimeout = setTimeout(() => advanceToNextTurn(), 1400);
+                    }
+                }
+            }, 500);
+        }
+
+        window.startNewGame = function() {
+            const countA = state.players.filter(p => p.team === 'A').length;
+            const countB = state.players.filter(p => p.team === 'B').length;
+            if (countA < 2 || countB < 2) {
+                showToast('⚠️ لازم لاعبين على الأقل في كل فريق عشان نبدأ!', 'border-mshOrange');
+                return;
+            }
+            SoundFX.wagerLock();
+            clearAllTimers();
+            state.status = 'playing';
+            state.victoryReason = '';
+            state.winnerTeam = null;
+            state.scores = { A: 0, B: 0 };
+            state.sabotageUsed = { A: false, B: false };
+            state.roundNumber = 1;
+            state.turnsInRound = 0;
+            state.activeTeam = 'A';
+            state.phase = 'wagering';
+            state.pendingWager = null;
+            state.pendingClueWord = '';
+            state.confirmedWager = null;
+            state.confirmedClueWord = '';
+            state.guessesMadeInTurn = 0;
+            state.nominatedCardId = null;
+            state.nominatedByPlayerId = null;
+            state.lastRevealedCardId = null;
+            state.grid = generateGrid664(state.bombCount);
+            state.displayOrder = Array.from({ length: 16 }, (_, i) => i);
+
+            const leaderA = state.players.find(p => p.team === 'A' && p.slot === 1);
+            updateLiveLog(`🚀 بدأ الجيم! دور (${leaderA?.name}) يكتب الكلمة المفتاحية ويحدد الرهان.`);
+            if (state.turnTimeLimit > 0) startTurnClock();
+            syncOnlineState();
+            renderAll();
+        };
+
+        window.selectPendingWager = function(num) {
+            SoundFX.click();
+            state.pendingWager = num;
+            renderAll();
+        };
+
+        window.updatePendingClue = function(val) {
+            state.pendingClueWord = val;
+        };
+
+        window.lockInWager = function() {
+            if (!state.pendingWager) {
+                showToast('🎯 اختر عدد الكروت اللي بتراهن عليها الأول!', 'border-mshOrange');
+                return;
+            }
+            const clue = (state.pendingClueWord || '').trim();
+            if (!clue) {
+                showToast('✍️ اكتب الكلمة المفتاحية في الخانة الأول!', 'border-mshOrange');
+                return;
+            }
+            SoundFX.wagerLock();
+            state.confirmedWager = state.pendingWager;
+            state.confirmedClueWord = clue;
+            state.guessesMadeInTurn = 0;
+            state.nominatedCardId = null;
+            state.nominatedByPlayerId = null;
+            state.phase = 'guessing';
+            const reward = getWagerReward(state.confirmedWager);
+            updateLiveLog(`🔥 الكلمة المفتاحية: «${clue}» • الرهان: (${state.confirmedWager} كارت = +${reward} نقاط)!`);
+            if (state.turnTimeLimit > 0) startTurnClock();
+            syncOnlineState();
+            renderAll();
+        };
+
+        window.handleCardClick = function(cardId, playerId) {
+            if (state.status !== 'playing') return;
+            const player = state.players.find(p => p.id === playerId);
+            const card = state.grid.find(c => c.id === cardId);
+            if (!player || !card || card.revealed) return;
+
+            if (state.phase !== 'guessing' || player.team !== state.activeTeam || player.slot < 2) return;
+
+            // Step 1: First Click -> Nominate & Zoom card
+            if (state.nominatedCardId !== card.id) {
+                SoundFX.nominate();
+                state.nominatedCardId = card.id;
+                state.nominatedByPlayerId = player.id;
+                updateLiveLog(`👆 (${player.name}) رشّح كارت «${card.title}» — دوس تاني للتأكيد!`);
+                syncOnlineState();
+                renderAll();
+                return;
+            }
+
+            // Step 2: Second Click -> Confirm & Reveal Card
+            revealCardOfficially(card.id, player.id);
+        };
+
+        window.confirmNominatedCard = function(playerId) {
+            if (state.nominatedCardId === null) return;
+            revealCardOfficially(state.nominatedCardId, playerId);
+        };
+
+        window.cancelNomination = function() {
+            SoundFX.click();
+            state.nominatedCardId = null;
+            state.nominatedByPlayerId = null;
+            syncOnlineState();
+            renderAll();
+        };
+
+        function revealCardOfficially(cardId, playerId) {
+            const card = state.grid.find(c => c.id === cardId);
+            const player = state.players.find(p => p.id === playerId);
+            if (!card || card.revealed || !player) return;
+
+            card.revealed = true;
+            state.lastRevealedCardId = card.id;
+            state.nominatedCardId = null;
+            state.nominatedByPlayerId = null;
+            const activeT = state.activeTeam;
+            const oppT = activeT === 'A' ? 'B' : 'A';
+            const stat = ensurePlayerStat(player.id);
+
+            // 1. BOMB -> Instant Defeat
+            if (card.owner === 'bomb') {
+                SoundFX.bomb();
+                stat.mistakes += 1;
+                document.body.classList.add('bomb-screen-shake');
+                setTimeout(() => document.body.classList.remove('bomb-screen-shake'), 500);
+                triggerVictory(oppT, `💣 (${player.name}) فجّر القنبلة «${card.title}»! فوز ساحق لفريق ${state.teamNames[oppT]}!`);
+                return;
+            }
+
+            // 2. ACTIVE TEAM CARD -> Correct Guess
+            if (card.owner === activeT) {
+                state.guessesMadeInTurn += 1;
+                stat.correct += 1;
+                SoundFX.correct(state.guessesMadeInTurn);
+
+                const remainingMine = state.grid.filter(c => c.owner === activeT && !c.revealed).length;
+                if (remainingMine === 0) {
+                    const pts = getWagerReward(Math.max(state.confirmedWager, state.guessesMadeInTurn));
+                    state.scores[activeT] += pts;
+                    stat.maxWagerWon = Math.max(stat.maxWagerWon, state.guessesMadeInTurn);
+                    triggerVictory(activeT, `🏆 فريق ${state.teamNames[activeT]} خلّص كل كروته الـ 6 بنجاح!`);
+                    return;
+                }
+
+                if (state.guessesMadeInTurn >= state.confirmedWager) {
+                    const pts = getWagerReward(state.confirmedWager);
+                    state.scores[activeT] += pts;
+                    stat.maxWagerWon = Math.max(stat.maxWagerWon, state.confirmedWager);
+                    SoundFX.cashIn();
+                    if (state.confirmedWager >= 3) triggerConfetti();
+                    updateLiveLog(`🎉 وحوش! كسبوا الرهان (${state.confirmedWager}/${state.confirmedWager}) وحصدوا +${pts} نقاط!`);
+                    state.phase = 'turnTransition';
+                    syncOnlineState();
+                    renderAll();
+                    turnTransitionTimeout = setTimeout(() => advanceToNextTurn(), 1600);
+                    return;
+                }
+
+                updateLiveLog(`✅ صح! «${card.title}» (${state.guessesMadeInTurn}/${state.confirmedWager}) — كملوا أو أمّنوا النقاط!`);
+                syncOnlineState();
+                renderAll();
+                return;
+            }
+
+            // 3. OPPONENT CARD -> Points to Opponent + Turn Ends
+            if (card.owner === oppT) {
+                SoundFX.opponentCard();
+                stat.mistakes += 1;
+                state.scores[oppT] += 2;
+                const remainingOpp = state.grid.filter(c => c.owner === oppT && !c.revealed).length;
+                if (remainingOpp === 0) {
+                    triggerVictory(oppT, `🎁 (${player.name}) فتح آخر كارت لفريق ${state.teamNames[oppT]} وأهداهم الفوز!`);
+                    return;
+                }
+                updateLiveLog(`😱 ورطة! «${card.title}» طلع تبع ${state.teamNames[oppT]} (+2 نقطة للخصم) وانتقل الدور!`);
+                state.phase = 'turnTransition';
+                syncOnlineState();
+                renderAll();
+                turnTransitionTimeout = setTimeout(() => advanceToNextTurn(), 1700);
+                return;
+            }
+
+            // 4. NEUTRAL CARD -> Turn Ends with 0 pts
+            SoundFX.neutral();
+            updateLiveLog(`▪️ «${card.title}» كارت محايد! ضاع الرهان وانتقل الدور للخصم.`);
+            state.phase = 'turnTransition';
+            syncOnlineState();
+            renderAll();
+            turnTransitionTimeout = setTimeout(() => advanceToNextTurn(), 1600);
+        }
+
+        window.bankPartialPoints = function() {
+            if (state.phase !== 'guessing' || state.guessesMadeInTurn < 1) return;
+            SoundFX.cashIn();
+            const pts = state.guessesMadeInTurn;
+            state.scores[state.activeTeam] += pts;
+            state.nominatedCardId = null;
+            state.nominatedByPlayerId = null;
+            updateLiveLog(`✋ تأمين ذكي! فريق ${state.teamNames[state.activeTeam]} أمّن +${pts} نقطة وسلّم الدور.`);
+            state.phase = 'turnTransition';
+            syncOnlineState();
+            renderAll();
+            turnTransitionTimeout = setTimeout(() => advanceToNextTurn(), 1400);
+        };
+
+        function advanceToNextTurn() {
+            if (state.status !== 'playing') return;
+            clearAllTimers();
+            state.nominatedCardId = null;
+            state.nominatedByPlayerId = null;
+            state.lastRevealedCardId = null;
+            state.displayOrder = Array.from({ length: 16 }, (_, i) => i);
+            state.turnsInRound += 1;
+            if (state.turnsInRound >= 2) {
+                state.turnsInRound = 0;
+                state.roundNumber += 1;
+            }
+            state.activeTeam = state.activeTeam === 'A' ? 'B' : 'A';
+            state.phase = 'wagering';
+            state.pendingWager = null;
+            state.pendingClueWord = '';
+            state.confirmedWager = null;
+            state.confirmedClueWord = '';
+            state.guessesMadeInTurn = 0;
+
+            const nextLeader = state.players.find(p => p.team === state.activeTeam && p.slot === 1);
+            updateLiveLog(`🔄 الدور انتقل إلى ${state.teamNames[state.activeTeam]} — (${nextLeader?.name}) يختار الكلمة والرهان!`);
+            if (state.turnTimeLimit > 0) startTurnClock();
+            syncOnlineState();
+            renderAll();
+        }
+
+        function triggerVictory(winnerTeam, reason) {
+            clearAllTimers();
+            state.status = 'victory';
+            state.winnerTeam = winnerTeam;
+            state.victoryReason = reason;
+            updateLiveLog(reason);
+            SoundFX.victory();
+            triggerConfetti();
+            syncOnlineState();
+            renderAll();
+        }
+
+        // ====================================================================
+        // H. SABOTAGE (7 CARDS) & FOUL PENALTY
+        // ====================================================================
+        window.openSabotageModal = function(callerTeam) {
+            if (state.sabotageUsed[callerTeam]) return;
+            SoundFX.click();
+            state.sabotageModalCallerTeam = callerTeam;
+            const greedBtn = document.getElementById('btnSabotageGreed');
+            const greedDesc = document.getElementById('sabotageGreedDesc');
+            if (greedBtn && greedDesc) {
+                const canCut = state.phase === 'guessing' && (state.confirmedWager || 1) > 1;
+                greedBtn.disabled = !canCut;
+                greedBtn.classList.toggle('opacity-40', !canCut);
+                greedDesc.textContent = canCut
+                    ? `يقلل رهان الخصم الحالي من (${state.confirmedWager}) إلى (${state.confirmedWager - 1})`
+                    : 'متاح فقط عندما يكون رهان الخصم 2 كارت أو أكثر';
+            }
+            document.getElementById('sabotageModal').classList.remove('hidden');
+        };
+
+        window.closeSabotageModal = function() {
+            document.getElementById('sabotageModal').classList.add('hidden');
+        };
+
+        window.executeSabotage = function(type) {
+            const callerTeam = state.sabotageModalCallerTeam;
+            closeSabotageModal();
+            if (!callerTeam || state.sabotageUsed[callerTeam]) return;
+            if (type === 'greed' && (state.phase !== 'guessing' || (state.confirmedWager || 1) <= 1)) {
+                showToast('⚠️ الرهان 1 كارت بالفعل — اختر قدرة رخامة تانية!', 'border-mshOrange');
+                return;
+            }
+
+            SoundFX.sabotage();
+            state.sabotageUsed[callerTeam] = true;
+            const callerLeader = state.players.find(p => p.team === callerTeam && p.slot === 1);
+            if (callerLeader) ensurePlayerStat(callerLeader.id).sabotages += 1;
+            const callerName = state.teamNames[callerTeam];
+
+            if (type === 'shuffle') {
+                const unrevIds = state.displayOrder.filter(id => !state.grid.find(c => c.id === id)?.revealed);
+                const shuffled = shuffleArray(unrevIds);
+                let idx = 0;
+                state.displayOrder = state.displayOrder.map(id => {
+                    const card = state.grid.find(c => c.id === id);
+                    return card && card.revealed ? id : shuffled[idx++];
+                });
+                startTimedSabotage('shuffle', 15);
+                updateLiveLog(`🌪️ (${callerName}) شقلبوا أماكن الكروت غير المكشوفة لمدة 15 ثانية!`);
+                showToast('🌪️ تم لخبطة أماكن الكروت 15 ثانية!', 'border-mshOrange');
+            } else if (type === 'blur') {
+                startTimedSabotage('blur', 5);
+                updateLiveLog(`🙈 (${callerName}) ضربوا تغمية على الكروت لمدة 5 ثوانٍ!`);
+            } else if (type === 'mute') {
+                startTimedSabotage('mute', 12);
+                updateLiveLog(`🤐 (${callerName}) فعّلوا تكميم الواصف! ممنوع أي صوت أو إشارة في المكالمة!`);
+                showToast('🤐 تكميم الواصف! التزم الصمت التام', 'border-bombRed');
+            } else if (type === 'timer') {
+                startTimedSabotage('timer', 10);
+                updateLiveLog(`⏱️ (${callerName}) ضربوا عد تنازلي مفاجئ (10 ثوانٍ)!`);
+            } else if (type === 'swap_card') {
+                const activeT = state.activeTeam;
+                const candidates = state.grid.filter(c => !c.revealed && c.owner === activeT);
+                const target = candidates[Math.floor(Math.random() * candidates.length)] || state.grid.find(c => !c.revealed);
+                if (target) {
+                    const usedSet = new Set([...(state.usedCardTitles || []), ...state.grid.map(c => c.title)]);
+                    const freshPool = getSelectedCardPool().filter(item => !usedSet.has(item.title));
+                    if (freshPool.length > 0) {
+                        const replacement = freshPool[Math.floor(Math.random() * freshPool.length)];
+                        const oldTitle = target.title;
+                        target.title = replacement.title;
+                        target.emoji = replacement.emoji;
+                        target.isCustom = replacement.catId === 'squad';
+                        state.usedCardTitles.push(replacement.title);
+                        if (state.nominatedCardId === target.id) {
+                            state.nominatedCardId = null;
+                            state.nominatedByPlayerId = null;
+                        }
+                        updateLiveLog(`🔄 (${callerName}) بدّلوا كارت "${oldTitle}" بكارت جديد "${replacement.title}"!`);
+                        showToast(`🔄 تم تبديل "${oldTitle}" بكارت جديد!`, 'border-mshOrange');
+                    }
+                }
+            } else if (type === 'greed') {
+                state.confirmedWager = Math.max(1, state.confirmedWager - 1);
+                updateLiveLog(`✂️ (${callerName}) كسروا الطمع وقللوا الرهان إلى (${state.confirmedWager} كارت)!`);
+                showToast(`✂️ تم تقليص الرهان إلى ${state.confirmedWager} كارت!`, 'border-mshOrange');
+                if (state.guessesMadeInTurn >= state.confirmedWager) {
+                    const pts = getWagerReward(state.confirmedWager);
+                    state.scores[state.activeTeam] += pts;
+                    state.phase = 'turnTransition';
+                    syncOnlineState();
+                    renderAll();
+                    turnTransitionTimeout = setTimeout(() => advanceToNextTurn(), 1500);
+                    return;
+                }
+            } else if (type === 'peek') {
+                const traps = state.grid.filter(c => !c.revealed && (c.owner === 'bomb' || c.owner === 'neutral'));
+                const chosenTrap = traps[Math.floor(Math.random() * traps.length)];
+                if (chosenTrap) {
+                    state.peekCardId = chosenTrap.id;
+                    state.peekCallerTeam = callerTeam;
+                    startTimedSabotage('peek', 4);
+                    updateLiveLog(`👁️ (${callerName}) خطفوا نظرة سريعة على أحد الفخاخ في الشبكة!`);
+                }
+            }
+            syncOnlineState();
+            renderAll();
+        };
+
+        function startTimedSabotage(effect, seconds, isRemoteSync = false) {
+            clearInterval(state.sabotageTimerInterval);
+            state.activeSabotageEffect = effect;
+            if (!isRemoteSync) {
+                state.sabotageSecondsLeft = seconds;
+                state.sabotageEndTime = Date.now() + seconds * 1000;
+            } else {
+                state.sabotageSecondsLeft = Math.max(1, seconds);
+            }
+            state.sabotageTimerInterval = setInterval(() => {
+                state.sabotageSecondsLeft = Math.max(0, Math.ceil((state.sabotageEndTime - Date.now()) / 1000));
+                if (effect === 'timer' && state.sabotageSecondsLeft > 0) {
+                    SoundFX.tick(state.sabotageSecondsLeft <= 3);
+                }
+                if (state.sabotageSecondsLeft <= 0) {
+                    clearInterval(state.sabotageTimerInterval);
+                    state.sabotageTimerInterval = null;
+                    const expiredEffect = state.activeSabotageEffect;
+                    state.activeSabotageEffect = null;
+                    state.sabotageEndTime = 0;
+                    state.peekCardId = null;
+                    state.peekCallerTeam = null;
+                    if (expiredEffect === 'shuffle') {
+                        state.displayOrder = Array.from({ length: 16 }, (_, i) => i);
+                    }
+                    if (expiredEffect === 'timer' && state.phase === 'guessing') {
+                        SoundFX.neutral();
+                        state.nominatedCardId = null;
+                        state.nominatedByPlayerId = null;
+                        updateLiveLog('⏱️ انتهى عدّ الـ 10 ثواني! ضاع الرهان وانتقل الدور للخصم.');
+                        state.phase = 'turnTransition';
+                        syncOnlineState();
+                        renderAll();
+                        turnTransitionTimeout = setTimeout(() => advanceToNextTurn(), 1500);
+                        return;
+                    }
+                    syncOnlineState();
+                }
+                renderAll();
+            }, 1000);
+        }
+
+        window.openFoulModal = function(callerTeam) {
+            SoundFX.click();
+            state.foulModalCallerTeam = callerTeam;
+            document.getElementById('foulModal').classList.remove('hidden');
+        };
+        window.closeFoulModal = function() {
+            document.getElementById('foulModal').classList.add('hidden');
+        };
+        window.confirmFoulPenalty = function() {
+            const callerTeam = state.foulModalCallerTeam;
+            closeFoulModal();
+            if (!callerTeam) return;
+            SoundFX.foul();
+            state.scores[callerTeam] += 2;
+            state.nominatedCardId = null;
+            state.nominatedByPlayerId = null;
+            updateLiveLog(`🚨 مخالفة رسمية! إلغاء دور الخصم ومنح +2 نقطة جزائية لفريق ${state.teamNames[callerTeam]}!`);
+            state.phase = 'turnTransition';
+            syncOnlineState();
+            renderAll();
+            turnTransitionTimeout = setTimeout(() => advanceToNextTurn(), 1600);
+        };
+
+        // ====================================================================
+        // I. RENDER PIPELINE (LOBBY, GAMEPLAY, VICTORY + MVP AWARDS)
+        // ====================================================================
+        function renderPlayerSwitcher() {
+            const box = document.getElementById('playerSwitcherTabs');
+            if (!box) return;
+            const teamA = state.players.filter(p => p.team === 'A').sort((a, b) => a.slot - b.slot);
+            const teamB = state.players.filter(p => p.team === 'B').sort((a, b) => a.slot - b.slot);
+            const bench = state.players.filter(p => !p.team);
+            const ordered = [...teamA, ...teamB, ...bench];
+
+            box.innerHTML = ordered.map(p => {
+                const isFocused = p.id === state.focusedPlayerId && state.viewMode === 'single';
+                const dotColor = p.team === 'A' ? 'bg-mshOrange' : (p.team === 'B' ? 'bg-teamB' : 'bg-zinc-500');
+                const roleTag = p.slot === 1 ? '🎙️' : (p.slot >= 2 ? '🔍' : '⏳');
+                return `
+                    <button onclick="switchFocusedPlayer(${p.id})" class="px-2.5 py-1 rounded-lg text-[10px] font-black flex items-center gap-1.5 border transition shrink-0 ${isFocused ? 'bg-mshOrange text-white border-mshAmber shadow' : 'bg-elevated text-zinc-300 border-white/10 hover:bg-surfaceBtn'}">
+                        <span class="w-2 h-2 rounded-full ${dotColor}"></span>
+                        <span>${escapeHtml(p.name)}</span>
+                        <span>${roleTag}</span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function renderAll() {
+            renderPlayerSwitcher();
+            const container = document.getElementById('screensContainer');
+            if (!container) return;
+
+            const activePlayers = (state.appMode === 'online' || state.viewMode === 'single')
+                ? [state.players.find(p => p.id === state.focusedPlayerId) || state.players[0]].filter(Boolean)
+                : state.players;
+
+            if (state.viewMode === 'grid' && state.appMode === 'sandbox') {
+                container.innerHTML = `<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">${activePlayers.map(p => renderPhoneFrame(p)).join('')}</div>`;
+            } else {
+                container.innerHTML = `<div class="max-w-xl mx-auto">${activePlayers.map(p => renderPhoneFrame(p)).join('')}</div>`;
+            }
+        }
+
+        function renderPhoneFrame(player) {
+            const isTeamA = player.team === 'A';
+            const isTeamB = player.team === 'B';
+            const headerBorder = isTeamA ? 'border-teamA/40' : (isTeamB ? 'border-teamB/40' : 'border-white/10');
+            const badgeBg = isTeamA ? 'bg-teamA text-white' : (isTeamB ? 'bg-teamB text-pitch' : 'bg-surfaceBtn text-zinc-300');
+            const teamLabel = player.team ? state.teamNames[player.team] : 'قائمة الانتظار';
+            const roleLabel = player.slot === 1 ? '🎙️ تيم ليدر (واصف)' : (player.slot >= 2 ? `🔍 مخمّن #${player.slot}` : '⏳ اختر فريق');
+
+            let bodyHtml = '';
+            if (state.status === 'lobby') {
+                bodyHtml = renderLobbyView(player);
+            } else if (state.status === 'victory') {
+                bodyHtml = renderVictoryView(player);
+            } else {
+                bodyHtml = renderGameplayView(player);
+            }
+
+            return `
+                <article class="saas-panel rounded-3xl border ${headerBorder} overflow-hidden flex flex-col">
+                    <!-- Player & Score Header -->
+                    <div class="px-3.5 py-2.5 bg-panel border-b border-white/10 flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="px-2 py-0.5 rounded-lg text-[10px] font-black ${badgeBg} shrink-0">${escapeHtml(teamLabel)}</span>
+                            <div class="truncate">
+                                <div class="text-xs font-black text-white flex items-center gap-1">
+                                    <span>${escapeHtml(player.name)}</span>
+                                    ${player.isHost ? '<span class="text-mshAmber text-[10px]">⭐</span>' : ''}
+                                </div>
+                                <div class="text-[10px] text-zinc-400 font-bold">${roleLabel}</div>
+                            </div>
+                        </div>
+
+                        <!-- Scoreboard Pill -->
+                        <div class="flex items-center gap-1.5 bg-pitch px-2.5 py-1 rounded-xl border border-white/10 shrink-0">
+                            <span class="text-xs font-black text-mshOrange">${state.scores.A}</span>
+                            <span class="text-[9px] text-zinc-500 font-black">VS</span>
+                            <span class="text-xs font-black text-teamB">${state.scores.B}</span>
+                        </div>
+                    </div>
+
+                    <!-- Dynamic Screen Body -->
+                    <div class="p-3 sm:p-3.5 flex-1">
+                        ${bodyHtml}
+                    </div>
+                </article>
+            `;
+        }
+
+        function renderLobbyView(player) {
+            const renderTeamColumn = (team) => {
+                const isA = team === 'A';
+                const members = state.players.filter(p => p.team === team).sort((a, b) => a.slot - b.slot);
+                const amILeaderOfThisTeam = player.team === team && player.slot === 1;
+                const borderCol = isA ? 'border-teamA/40 bg-teamA/5' : 'border-teamB/35 bg-teamB/5';
+                const titleCol = isA ? 'text-mshOrange' : 'text-teamB';
+
+                const slotsHtml = [1, 2, 3, 4].map(slotNum => {
+                    const occupant = members.find(m => m.slot === slotNum);
+                    if (occupant) {
+                        const isMe = occupant.id === player.id;
+                        return `
+                            <div class="flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-xl bg-elevated border ${isMe ? 'border-mshAmber' : 'border-white/10'} text-[11px]">
+                                <div class="flex items-center gap-1.5 truncate">
+                                    <span class="text-[10px] font-black ${slotNum === 1 ? 'text-mshAmber' : 'text-zinc-400'}">${slotNum === 1 ? '🎙️👑' : '#' + slotNum}</span>
+                                    <span class="font-black text-white truncate">${escapeHtml(occupant.name)}</span>
+                                </div>
+                                ${amILeaderOfThisTeam && slotNum > 1 ? `
+                                    <div class="flex items-center gap-1 shrink-0">
+                                        <button onclick="swapLeaderWithMember('${team}', ${occupant.id})" title="تسليم المايك #1" class="px-1.5 py-0.5 rounded bg-mshOrange/20 text-mshAmber text-[9px] font-black">🔄</button>
+                                        <button onclick="kickTeamMember('${team}', ${occupant.id})" title="استبعاد" class="px-1.5 py-0.5 rounded bg-bombRed/20 text-bombRed text-[9px] font-black">✕</button>
+                                    </div>
+                                ` : ''}
+                            </div>
+                        `;
+                    }
+                    return `
+                        <button onclick="joinTeamSlot(${player.id}, '${team}', ${slotNum})" class="w-full py-1.5 px-2.5 rounded-xl border border-dashed border-white/15 hover:border-mshOrange text-[10px] font-bold text-zinc-400 hover:text-white transition text-right">
+                            + انضم مايك #${slotNum} ${slotNum === 1 ? '(واصف)' : ''}
+                        </button>
+                    `;
+                }).join('');
+
+                return `
+                    <div class="rounded-2xl border ${borderCol} p-2.5 space-y-2">
+                        <div class="flex items-center justify-between gap-1">
+                            ${amILeaderOfThisTeam ? `
+                                <input type="text" maxlength="16" value="${escapeHtml(state.teamNames[team])}" onchange="renameTeam('${team}', this.value)" class="w-full bg-pitch border border-white/15 focus:border-mshOrange rounded-lg px-2 py-1 text-xs font-black ${titleCol} outline-none">
+                            ` : `
+                                <span class="text-xs font-black ${titleCol} truncate">${escapeHtml(state.teamNames[team])}</span>
+                            `}
+                            <span class="text-[9px] font-black text-zinc-400 shrink-0">(${members.length}/4)</span>
+                        </div>
+                        <div class="space-y-1.5">${slotsHtml}</div>
+                    </div>
+                `;
+            };
+
+            const benchPlayers = state.players.filter(p => !p.team);
+            const benchHtml = benchPlayers.length > 0 ? `
+                <div class="rounded-xl bg-elevated/70 border border-white/10 p-2 flex items-center justify-between gap-2 flex-wrap">
+                    <span class="text-[10px] font-black text-zinc-400">⏳ قائمة الانتظار:</span>
+                    <div class="flex gap-1 flex-wrap">
+                        ${benchPlayers.map(b => `<span class="px-2 py-0.5 rounded-md bg-surfaceBtn text-[10px] font-bold text-zinc-200">${escapeHtml(b.name)}</span>`).join('')}
+                    </div>
+                </div>
+            ` : '';
+
+            // Host Settings Panel
+            const hostSettingsHtml = player.isHost ? `
+                <div class="rounded-2xl bg-elevated/90 border border-mshOrange/30 p-3 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-black text-mshAmber">⚙️ إعدادات صاحب الروم</span>
+                        <span class="text-[10px] font-black text-zinc-300">المتاح: <strong id="totalPoolCountDisplay" class="text-mshOrange">${getTotalAvailableCardsCount().toLocaleString('ar-EG')}</strong> كارت</span>
+                    </div>
+
+                    <!-- Categories Multi-Select -->
+                    <div class="space-y-1.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[10px] font-bold text-zinc-400">التصنيفات (اختر واحد أو أكثر):</span>
+                            <button onclick="selectAllCategories()" class="text-[10px] font-black text-mshAmber hover:underline">تحديد الكل (مكس)</button>
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">
+                            ${CATEGORIES_META.map(cat => {
+                                const active = state.selectedCategories.includes(cat.id);
+                                return `
+                                    <button onclick="toggleCategory('${cat.id}')" class="px-2.5 py-1 rounded-xl text-[10px] font-black border transition ${active ? 'bg-mshOrange text-white border-mshAmber shadow-sm' : 'bg-pitch text-zinc-400 border-white/10 hover:text-white'}">
+                                        ${cat.emoji} ${cat.label}
+                                    </button>
+                                `;
+                            }).join('')}
+                        </div>
+                    </div>
+
+                    <!-- Bombs & Turn Timer -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div class="space-y-1">
+                            <span class="block text-[10px] font-bold text-zinc-400">💣 عدد القنابل (من أصل 4 خانات):</span>
+                            <div class="grid grid-cols-4 gap-1">
+                                ${[1, 2, 3, 4].map(b => `
+                                    <button onclick="setBombCount(${b})" class="py-1.5 rounded-lg text-[10px] font-black border transition ${state.bombCount === b ? 'bg-bombRed text-white border-red-300' : 'bg-pitch text-zinc-400 border-white/10'}">
+                                        ${b} 💣
+                                    </button>
+                                `).join('')}
+                            </div>
+                        </div>
+
+                        <div class="space-y-1">
+                            <span class="block text-[10px] font-bold text-zinc-400">⏱️ مؤقت التفكير:</span>
+                            <div class="grid grid-cols-5 gap-1">
+                                ${[0, 20, 30, 45, 60].map(sec => `
+                                    <button onclick="setTurnTimeLimit(${sec})" class="py-1.5 rounded-lg text-[10px] font-black border transition ${state.turnTimeLimit === sec ? 'bg-mshOrange text-white border-mshAmber' : 'bg-pitch text-zinc-400 border-white/10'}">
+                                        ${sec === 0 ? '∞' : sec + 'ث'}
+                                    </button>
+                                `).join('')}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Custom Squad Inside Jokes -->
+                    <div class="space-y-1">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[10px] font-bold text-zinc-400">👑 كروت الشلة الخاصة (اختياري):</span>
+                            <button onclick="toggleMixCustomSquad()" class="text-[10px] font-black ${state.mixCustomSquad ? 'text-mshOrange' : 'text-zinc-500'}">
+                                ${state.mixCustomSquad ? '✅ مفعّلة' : '⬜ معطّلة'}
+                            </button>
+                        </div>
+                        <input type="text" value="${escapeHtml(state.customSquadRaw)}" oninput="updateCustomSquadText(this.value)" placeholder="اكتب أسماء أصحابكم أو إفيهاتكم مفصولة بفاصلة..." class="w-full bg-pitch border border-white/10 focus:border-mshOrange rounded-xl px-3 py-2 text-[11px] font-bold text-white outline-none">
+                    </div>
+
+                    <button onclick="startNewGame()" class="w-full py-3 rounded-2xl bg-gradient-to-l from-mshOrange to-mshOrangeDeep hover:brightness-110 text-white text-xs font-black shadow-lg shadow-orange-600/25 transition active:scale-95">
+                        🚀 ابدأ الجيم دلوقتي (6 / 6 / 4)
+                    </button>
+                </div>
+            ` : `
+                <div class="rounded-2xl bg-elevated/70 border border-white/10 p-3 text-center space-y-1">
+                    <div class="text-xs font-black text-mshAmber">⏳ في انتظار صاحب الروم يبدأ الجيم...</div>
+                    <div class="text-[10px] text-zinc-400">التوزيع: 6 برتقالي • 6 بلاتيني • ${state.bombCount} قنبلة 💣 + ${4 - state.bombCount} محايد</div>
+                </div>
+            `;
+
+            const sandboxPresetsHtml = state.appMode === 'sandbox' ? `
+                <div class="flex items-center justify-center gap-1.5 pt-1">
+                    <span class="text-[10px] text-zinc-500 font-bold">اختبار سريع:</span>
+                    ${[2, 3, 4].map(n => `
+                        <button onclick="applyPreset(${n})" class="px-2 py-1 rounded-lg bg-surfaceBtn hover:bg-white/10 text-[10px] font-black text-zinc-300 border border-white/10">
+                            ${n} ضد ${n}
+                        </button>
+                    `).join('')}
+                </div>
+            ` : '';
+
+            return `
+                <div class="space-y-3">
+                    <div class="grid grid-cols-2 gap-2.5">
+                        ${renderTeamColumn('A')}
+                        ${renderTeamColumn('B')}
+                    </div>
+                    ${benchHtml}
+                    ${hostSettingsHtml}
+                    ${sandboxPresetsHtml}
+                </div>
+            `;
+        }
+
+        function renderGameplayView(player) {
+            const isMyTeamTurn = player.team === state.activeTeam;
+            const amIActiveLeader = isMyTeamTurn && player.slot === 1;
+            const amIActiveGuesser = isMyTeamTurn && player.slot >= 2;
+            const amIOpponent = player.team && player.team !== state.activeTeam;
+            const canSeeSecret = player.slot === 1;
+
+            const isBlur = amIActiveGuesser && state.activeSabotageEffect === 'blur';
+            const isMutedLeader = amIActiveLeader && state.activeSabotageEffect === 'mute';
+            const isPanicTimer = amIActiveGuesser && state.activeSabotageEffect === 'timer';
+            const canSeePeek = amIOpponent && state.activeSabotageEffect === 'peek' && state.peekCallerTeam === player.team;
+
+            const canTapCards = state.phase === 'guessing' && amIActiveGuesser;
+
+            const orderedCards = state.displayOrder
+                .map(id => state.grid.find(c => c.id === id))
+                .filter(Boolean);
+
+            const cardsHtml = orderedCards.map(card => {
+                const isJustRevealed = state.lastRevealedCardId === card.id;
+                const isNominated = !card.revealed && state.nominatedCardId === card.id;
+                const nominator = isNominated ? state.players.find(p => p.id === state.nominatedByPlayerId) : null;
+                const isPeeked = canSeePeek && state.peekCardId === card.id && !card.revealed;
+
+                let ownerChip = '';
+                let secretClass = 'border-white/10 bg-elevated';
+                let revealedClass = 'border-neutralCard bg-neutralCard';
+                let revealedTextClass = 'text-white';
+
+                if (card.owner === 'A') {
+                    ownerChip = `🟠 ${escapeHtml(state.teamNames.A.slice(0, 8))}`;
+                    secretClass = 'border-teamA/90 bg-teamA/20';
+                    revealedClass = 'border-teamA bg-gradient-to-br from-mshOrange to-mshOrangeDeep';
+                    revealedTextClass = 'text-white';
+                } else if (card.owner === 'B') {
+                    ownerChip = `⚪ ${escapeHtml(state.teamNames.B.slice(0, 8))}`;
+                    secretClass = 'border-teamB/85 bg-teamB/15';
+                    revealedClass = 'border-white bg-teamB';
+                    revealedTextClass = 'text-pitch';
+                } else if (card.owner === 'neutral') {
+                    ownerChip = '▪️ محايد';
+                    secretClass = 'border-dashed border-zinc-600 bg-neutralCard/75';
+                    revealedClass = 'border-dashed border-zinc-600 bg-neutralCard opacity-80';
+                    revealedTextClass = 'text-zinc-400';
+                } else if (card.owner === 'bomb') {
+                    ownerChip = '💣 قنبلة';
+                    secretClass = 'border-bombRed bomb-card-bg';
+                    revealedClass = 'border-bombRed bomb-card-bg';
+                    revealedTextClass = 'text-white';
+                }
+
+                if (card.revealed) {
+                    const chipBg = card.owner === 'B' ? 'bg-pitch text-white' : 'bg-black/75 text-white';
+                    return `
+                        <div class="${isJustRevealed ? 'card-revealed-anim' : ''} rounded-xl border-2 p-1 min-h-[58px] flex flex-col items-center justify-between text-center ${revealedClass}">
+                            <span class="text-[7px] font-black px-1 rounded ${chipBg} truncate max-w-full">${ownerChip}</span>
+                            <span class="text-[10px] font-black ${revealedTextClass} leading-tight my-auto line-clamp-2">${escapeHtml(card.title)}</span>
+                            <span class="text-[9px] leading-none">${card.emoji}</span>
+                        </div>
+                    `;
+                }
+
+                const tapCls = canTapCards
+                    ? 'cursor-pointer hover:border-mshOrange hover:scale-[1.03] active:scale-95'
+                    : 'cursor-default';
+
+                const showOwnerInfo = canSeeSecret || isPeeked;
+
+                const topTag = isNominated
+                    ? `<span class="text-[7px] font-black px-1 rounded bg-mshOrange text-white truncate max-w-full">👆 ${escapeHtml(nominator?.name || 'مرشح')}</span>`
+                    : (showOwnerInfo
+                        ? `<span class="text-[7px] font-black px-1 rounded bg-black/70 text-white truncate max-w-full">${isPeeked ? '👁️ ' : ''}${ownerChip}</span>`
+                        : `<span class="text-[8px] opacity-65">${card.isCustom ? '👑 شلة' : card.emoji}</span>`);
+
+                const bottomTag = isNominated && amIActiveGuesser
+                    ? `<span class="text-[7px] font-black text-mshAmber leading-none">دوس تاني للتأكيد</span>`
+                    : `<span class="h-1"></span>`;
+
+                return `
+                    <button onclick="handleCardClick(${card.id}, ${player.id})" class="rounded-xl border-2 p-1 min-h-[58px] flex flex-col items-center justify-between text-center transition relative ${showOwnerInfo ? secretClass : 'border-white/10 bg-elevated'} ${tapCls} ${isNominated ? 'card-nominated' : ''} ${isPeeked ? 'ring-2 ring-mshAmber' : ''}">
+                        ${topTag}
+                        <span class="${isNominated ? 'text-[11px] text-mshAmber' : 'text-[10px] text-white'} font-black leading-tight my-auto line-clamp-2">${escapeHtml(card.title)}</span>
+                        ${bottomTag}
+                    </button>
+                `;
+            }).join('');
+
+            const sabotageAlert = ((amIActiveGuesser || isMutedLeader || canSeePeek) && state.activeSabotageEffect) ? `
+                <div class="bg-bombRed/20 border border-bombRed text-white rounded-xl px-2.5 py-1 text-[10px] font-black flex items-center justify-between animate-pulse">
+                    <span>${isMutedLeader ? '🤐 تكميم الواصف شغّال! ممنوع الكلام نهائياً' : (canSeePeek ? '👁️ نظرة خاطفة على الفخ!' : '😈 كارت رخامة شغّال عليك!')}</span>
+                    <span>${state.sabotageSecondsLeft}ث</span>
+                </div>
+            ` : '';
+
+            // Bottom Dock per role & phase
+            let bottomDock = '';
+            const remMine = state.grid.filter(c => c.owner === state.activeTeam && !c.revealed).length;
+
+            if (state.phase === 'turnTransition') {
+                bottomDock = `
+                    <div class="rounded-2xl bg-elevated border border-white/10 p-2.5 text-center text-xs font-black text-mshAmber">
+                        ⏳ جاري نقل الدور للفريق المنافس...
+                    </div>
+                `;
+            } else if (state.phase === 'wagering') {
+                if (amIActiveLeader) {
+                    const maxWager = Math.max(1, Math.min(6, remMine));
+                    const wagerBtns = Array.from({ length: maxWager }, (_, i) => i + 1).map(w => {
+                        const sel = state.pendingWager === w;
+                        const rew = getWagerReward(w);
+                        return `
+                            <button onclick="selectPendingWager(${w})" class="py-1.5 px-1 rounded-xl border text-center transition ${sel ? 'bg-mshOrange border-mshAmber text-white shadow' : 'bg-pitch border-white/10 text-zinc-300 hover:border-mshOrange'}">
+                                <div class="text-xs font-black">${w}</div>
+                                <div class="text-[8px] opacity-85">+${rew}ن</div>
+                            </button>
+                        `;
+                    }).join('');
+
+                    bottomDock = `
+                        <div class="rounded-2xl bg-elevated border border-mshOrange/40 p-2.5 space-y-2">
+                            <div class="flex items-center justify-between text-[10px]">
+                                <span class="font-black text-mshAmber">🎙️ دورك: اكتب كلمة واحدة وحدد الرهان</span>
+                                <span class="text-zinc-400">متبقي لكم: ${remMine} كارت</span>
+                            </div>
+                            <input type="text" maxlength="24" value="${escapeHtml(state.pendingClueWord)}" oninput="updatePendingClue(this.value)" placeholder="الكلمة المفتاحية (كلمة واحدة فقط)..." class="w-full bg-pitch border border-white/15 focus:border-mshOrange rounded-xl px-3 py-2 text-xs font-black text-white outline-none">
+                            <div class="grid gap-1" style="grid-template-columns: repeat(${maxWager}, minmax(0, 1fr));">${wagerBtns}</div>
+                            <button onclick="lockInWager()" class="w-full py-2.5 rounded-xl bg-gradient-to-l from-mshOrange to-mshOrangeDeep text-white text-xs font-black shadow-md active:scale-95">
+                                ✅ ثبّت الرهان وابدأ التخمين
+                            </button>
+                        </div>
+                    `;
+                } else {
+                    const leader = state.players.find(p => p.team === state.activeTeam && p.slot === 1);
+                    bottomDock = `
+                        <div class="rounded-2xl bg-elevated border border-white/10 p-3 text-center space-y-1">
+                            <div class="text-xs font-black text-white">🎙️ (${escapeHtml(leader?.name || 'الواصف')}) يفكر في الكلمة والرهان...</div>
+                            <div class="text-[10px] text-zinc-400">استعدوا أول ما الكلمة تظهر!</div>
+                        </div>
+                    `;
+                }
+            } else if (state.phase === 'guessing') {
+                const clueBanner = `
+                    <div class="flex items-center justify-between gap-2 bg-pitch px-3 py-1.5 rounded-xl border border-mshOrange/40">
+                        <div>
+                            <span class="text-[9px] text-zinc-400 font-bold block">الكلمة المفتاحية:</span>
+                            <span class="text-sm font-black text-mshAmber">«${escapeHtml(state.confirmedClueWord)}»</span>
+                        </div>
+                        <div class="text-left">
+                            <span class="text-[9px] text-zinc-400 font-bold block">التقدم في الرهان:</span>
+                            <span class="text-xs font-black text-white">${state.guessesMadeInTurn} / ${state.confirmedWager} كارت</span>
+                        </div>
+                    </div>
+                `;
+
+                if (amIActiveGuesser) {
+                    const nominatedCard = state.nominatedCardId !== null
+                        ? state.grid.find(c => c.id === state.nominatedCardId)
+                        : null;
+
+                    const actionRow = nominatedCard ? `
+                        <div class="grid grid-cols-3 gap-1.5">
+                            <button onclick="confirmNominatedCard(${player.id})" class="col-span-2 py-2.5 rounded-xl bg-mshOrange hover:brightness-110 text-white text-xs font-black shadow animate-pulse">
+                                ✅ تأكيد فتح «${escapeHtml(nominatedCard.title)}»
+                            </button>
+                            <button onclick="cancelNomination()" class="py-2.5 rounded-xl bg-surfaceBtn text-zinc-300 text-xs font-black">
+                                إلغاء
+                            </button>
+                        </div>
+                    ` : (state.guessesMadeInTurn >= 1 ? `
+                        <button onclick="bankPartialPoints()" class="w-full py-2.5 rounded-xl bg-teamB hover:bg-white text-pitch text-xs font-black shadow">
+                            ✋ تأمين النقاط (+${state.guessesMadeInTurn} نقطة) وإنهاء الدور
+                        </button>
+                    ` : `
+                        <div class="text-center text-[10px] text-zinc-400 font-bold py-1">
+                            👆 اضغط على الكارت لترشيحه وتكبيره، ثم اضغط مرة تانية للتأكيد
+                        </div>
+                    `);
+
+                    bottomDock = `
+                        <div class="rounded-2xl bg-elevated border border-mshOrange/40 p-2.5 space-y-2">
+                            ${clueBanner}
+                            ${actionRow}
+                        </div>
+                    `;
+                } else if (amIActiveLeader) {
+                    bottomDock = `
+                        <div class="rounded-2xl bg-elevated border border-white/10 p-2.5 space-y-1.5">
+                            ${clueBanner}
+                            <div class="text-center text-[10px] font-black text-bombRed">
+                                🤐 التزم الصمت التام! ممنوع أي تلميح أو رد فعل أثناء تخمين فريقك
+                            </div>
+                        </div>
+                    `;
+                } else if (amIOpponent) {
+                    const sabUsed = state.sabotageUsed[player.team];
+                    bottomDock = `
+                        <div class="rounded-2xl bg-elevated border border-white/10 p-2.5 space-y-2">
+                            ${clueBanner}
+                            <div class="grid grid-cols-2 gap-1.5">
+                                <button onclick="openSabotageModal('${player.team}')" ${sabUsed ? 'disabled' : ''} class="py-2 rounded-xl text-xs font-black border transition ${sabUsed ? 'bg-pitch border-white/5 text-zinc-600 cursor-not-allowed' : 'bg-mshOrange/20 hover:bg-mshOrange/30 border-mshOrange text-mshAmber'}">
+                                    ${sabUsed ? '😈 الرخامة استُخدمت' : '😈 كارت الرخامة'}
+                                </button>
+                                <button onclick="openFoulModal('${player.team}')" class="py-2 rounded-xl bg-bombRed/20 hover:bg-bombRed/30 border border-bombRed/60 text-bombRed text-xs font-black transition">
+                                    🚨 مخالفة (+2ن)
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                }
+            }
+
+            return `
+                <div class="space-y-2">
+                    ${sabotageAlert}
+                    <div class="relative rounded-2xl overflow-hidden ${isPanicTimer ? 'ring-2 ring-bombRed' : ''}">
+                        <div class="grid grid-cols-4 gap-1.5 ${isBlur ? 'sabotage-blur-shake' : ''}">
+                            ${cardsHtml}
+                        </div>
+                    </div>
+                    ${bottomDock}
+                </div>
+            `;
+        }
+
+        function renderVictoryView(player) {
+            const winName = state.winnerTeam ? state.teamNames[state.winnerTeam] : 'الفريق الفائز';
+            const isWinA = state.winnerTeam === 'A';
+
+            // Compute Fun Awards
+            let topWagerPlayer = null, topWagerVal = 0;
+            let topSabPlayer = null, topSabVal = 0;
+            let topMistakePlayer = null, topMistakeVal = 0;
+            let topSniperPlayer = null, topSniperVal = 0;
+
+            state.players.forEach(p => {
+                const st = state.playerStats[p.id] || {};
+                if ((st.maxWagerWon || 0) > topWagerVal) { topWagerVal = st.maxWagerWon; topWagerPlayer = p; }
+                if ((st.sabotages || 0) > topSabVal) { topSabVal = st.sabotages; topSabPlayer = p; }
+                if ((st.mistakes || 0) > topMistakeVal) { topMistakeVal = st.mistakes; topMistakePlayer = p; }
+                if ((st.correct || 0) > topSniperVal) { topSniperVal = st.correct; topSniperPlayer = p; }
+            });
+
+            const awards = [
+                { icon: '👑', title: 'ملك الرهانات', name: topWagerPlayer ? `${topWagerPlayer.name} (${topWagerVal} كروت)` : 'لا يوجد' },
+                { icon: '🎯', title: 'قناص الشلة', name: topSniperPlayer ? `${topSniperPlayer.name} (${topSniperVal} صح)` : 'لا يوجد' },
+                { icon: '😈', title: 'أرخم لاعب', name: topSabPlayer ? `${topSabPlayer.name}` : 'لعب نظيف' },
+                { icon: '💀', title: 'اللي لبّس الفريق', name: topMistakePlayer ? `${topMistakePlayer.name}` : 'مفيش أخطاء' }
+            ];
+
+            return `
+                <div class="text-center space-y-3 py-2">
+                    <div class="text-4xl">🏆</div>
+                    <div>
+                        <span class="px-3 py-1 rounded-full text-xs font-black ${isWinA ? 'bg-mshOrange text-white' : 'bg-teamB text-pitch'}">
+                            فوز ${escapeHtml(winName)}!
+                        </span>
+                        <p class="text-xs text-zinc-300 font-bold mt-2 leading-relaxed">${escapeHtml(state.victoryReason)}</p>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-1.5 text-right pt-1">
+                        ${awards.map(a => `
+                            <div class="rounded-xl bg-elevated border border-white/10 p-2">
+                                <div class="text-[10px] text-mshAmber font-black">${a.icon} ${a.title}</div>
+                                <div class="text-xs text-white font-bold truncate">${escapeHtml(a.name)}</div>
+                            </div>
+                        `).join('')}
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2 pt-2">
+                        <button onclick="resetToLobby()" class="py-2.5 rounded-xl bg-surfaceBtn hover:bg-white/10 text-white text-xs font-black border border-white/15">
+                            🏠 تعديل الفرق
+                        </button>
+                        <button onclick="startNewGame()" class="py-2.5 rounded-xl bg-gradient-to-l from-mshOrange to-mshOrangeDeep text-white text-xs font-black shadow-lg">
+                            🔄 جيم جديد فوراً
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+    </script>
+</body>
+</html>
